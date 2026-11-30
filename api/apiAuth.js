@@ -37,7 +37,7 @@ const authenticateKey = (req, res, next) => {
         // } else {
         //     //have not hit todays max usage
         //     account.usage[usageCount].count++;
-        //     console.log("Good API call", account.usage[usageCount]);
+        //     console.log("Good API call", account.usagclips.service.tsclips.service.tse[usageCount]);
         //     next();
         // }
         // } else {

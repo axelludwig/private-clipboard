@@ -64,28 +64,47 @@ app.use(function (req, res, next) {
   next();
 });
 
-app.get("/clips", API.authenticateKey, function (req, res) {
-  let private = req.query.access == "private" ? 1 : 0;
-  let query =
-    "SELECT * from Clips WHERE private = " + private + " ORDER BY time DESC";
-  pool
-    .getConnection()
-    .then((conn) => {
-      conn
-        .query(query)
-        .then((rows) => {
-          var array = [];
-          rows.map((t) => array.push(t));
-          res.json(array);
-          conn.release();
-        })
-        .catch((err) => console.log(err));
-    })
-    .catch((err) => {
-      console.log("not connected");
-      console.log(err);
-    });
+// GET /clips?access=public|private&limit=50&offset=0
+app.get("/clips", API.authenticateKey, async (req, res) => {
+  const access = typeof req.query.access === 'string' ? req.query.access : undefined;
+  const limit = Number.isFinite(+req.query.limit) ? Math.max(0, +req.query.limit) : undefined;
+  const offset = Number.isFinite(+req.query.offset) ? Math.max(0, +req.query.offset) : undefined;
+
+  let sql = "SELECT `id`, `content`, `imagesrc`, `time`, `private` FROM `Clips`";
+  const params = [];
+
+  if (access === "private") {
+    sql += " WHERE `private` = ?";
+    params.push(1);
+  } else if (access === "public") {
+    sql += " WHERE `private` = ?";
+    params.push(0);
+  }
+
+  sql += " ORDER BY `time` DESC";
+
+  if (typeof limit === 'number') {
+    sql += " LIMIT ?";
+    params.push(limit);
+    if (typeof offset === 'number') {
+      sql += " OFFSET ?";
+      params.push(offset);
+    }
+  }
+
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(sql, params);
+    res.json(rows); // renvoie tout ou filtré selon access
+  } catch (e) {
+    console.error(e);
+    res.status(500).send("DB error");
+  } finally {
+    if (conn) conn.release();
+  }
 });
+
 
 app.delete("/clips", API.authenticateKey, function (req, res) {
 
