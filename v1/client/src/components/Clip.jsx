@@ -71,7 +71,8 @@ export default function Clip({ clip, onDelete }) {
     }
   };
 
-  const canOpen = file && (file.kind === "image" || file.kind === "pdf");
+  const canOpen = file && ["image", "video", "pdf"].includes(file.kind);
+  const isCard = file && (file.kind === "pdf" || file.kind === "file");
 
   return (
     <Paper
@@ -186,7 +187,26 @@ export default function Clip({ clip, onDelete }) {
         </Tooltip>
       )}
 
-      {file && file.kind !== "image" && (
+      {file?.kind === "video" && (
+        <Box
+          component="video"
+          src={fileUrl(file.url)}
+          controls
+          playsInline
+          preload="metadata"
+          sx={{
+            mt: content ? 1.5 : 0,
+            display: "block",
+            mx: "auto",
+            width: "100%",
+            maxHeight: 440,
+            borderRadius: 2.5,
+            bgcolor: "#000",
+          }}
+        />
+      )}
+
+      {isCard && (
         <Stack
           direction="row"
           spacing={1.5}

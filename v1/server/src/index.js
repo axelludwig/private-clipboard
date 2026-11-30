@@ -40,7 +40,7 @@ app.use(express.json({ limit: "512kb" }));
 // ---------------------------------------------------------------------------
 // File types
 // ---------------------------------------------------------------------------
-// Only these are ever displayed inline, with a Content-Type chosen by the
+// Only these (raster images, videos, PDF) are ever displayed inline, with a Content-Type chosen by the
 // server (never the one sent by the browser) and nosniff. Everything else,
 // SVG and HTML included, is served as an opaque download, so an uploaded
 // file can never run script on this origin.
@@ -53,11 +53,19 @@ const IMAGE_TYPES = {
   ".avif": "image/avif",
   ".bmp": "image/bmp",
 };
-const INLINE_TYPES = { ...IMAGE_TYPES, ".pdf": "application/pdf" };
+const VIDEO_TYPES = {
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".webm": "video/webm",
+  ".ogv": "video/ogg",
+  ".mov": "video/quicktime",
+};
+const INLINE_TYPES = { ...IMAGE_TYPES, ...VIDEO_TYPES, ".pdf": "application/pdf" };
 
 function kindOf(storedName) {
   const ext = path.extname(storedName).toLowerCase();
   if (IMAGE_TYPES[ext]) return "image";
+  if (VIDEO_TYPES[ext]) return "video";
   if (ext === ".pdf") return "pdf";
   return "file";
 }
