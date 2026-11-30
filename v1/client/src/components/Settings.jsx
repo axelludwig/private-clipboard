@@ -19,7 +19,7 @@ import VisibilityOffRoundedIcon from "@mui/icons-material/VisibilityOffRounded";
 import AllInclusiveRoundedIcon from "@mui/icons-material/AllInclusiveRounded";
 import CloudRoundedIcon from "@mui/icons-material/CloudRounded";
 
-import { getFreeToken, setFreeToken, getLimits } from "../api/client.js";
+import { getFreeToken, setFreeToken, getLimits, resetGuestQuota } from "../api/client.js";
 import { formatSize } from "../utils.jsx";
 
 export default function Settings({ open, onClose, limits, onLimits }) {
@@ -64,6 +64,16 @@ export default function Settings({ open, onClose, limits, onLimits }) {
     : "…";
   const g = limits?.guest;
 
+  const resetQuota = async () => {
+    setBusy(true);
+    try {
+      const guest = await resetGuestQuota();
+      onLimits({ ...limits, guest });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: 4 } }}>
       <DialogTitle sx={{ fontWeight: 700 }}>Réglages</DialogTitle>
@@ -77,13 +87,26 @@ export default function Settings({ open, onClose, limits, onLimits }) {
               {limits?.freeMode && <AllInclusiveRoundedIcon fontSize="small" color="primary" />}
               <Typography fontWeight={600}>{limitText}</Typography>
             </Stack>
-            {g && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                Sans token, pour tout le monde sur 24 h : {g.clipsToday} / {g.clipsPerDay} clips
-                ({g.clipsPerMin} par minute max), {formatSize(g.bytesToday)} / {formatSize(g.bytesPerDay)} envoyés.
-              </Typography>
-            )}
           </Box>
+
+          {g && (
+            <Box>
+              <Typography variant="overline" color="text.secondary">
+                Quota sans token
+              </Typography>
+              <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between">
+                <Typography variant="body2" color="text.secondary">
+                  Aujourd'hui, pour tout le monde : <b>{Math.min(g.clipsToday, g.clipsPerDay)} / {g.clipsPerDay}</b> clips,{" "}
+                  {formatSize(g.bytesToday)} envoyés. Remise à zéro à minuit.
+                </Typography>
+                {limits.owner && (
+                  <Button size="small" variant="outlined" onClick={resetQuota} disabled={busy || !g.clipsToday} sx={{ flexShrink: 0 }}>
+                    Remettre à zéro
+                  </Button>
+                )}
+              </Stack>
+            </Box>
+          )}
 
           <Box>
             <Typography variant="overline" color="text.secondary">

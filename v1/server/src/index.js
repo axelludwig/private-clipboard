@@ -255,12 +255,19 @@ app.get("/api/limits", requireAuth, guard.guestRequests, (req, res) => {
     maxBytes: free ? null : MAX_FILE_MB * 1024 * 1024,
     freeMode: free,
     owner: free,
-    guest: free ? null : guard.guestStatus(),
+    guest: guard.guestStatus(),
     freeModeAvailable: !!FREE_MODE_TOKEN,
     tokenRejected: !free && !!req.headers["x-free-token"],
     storage: nc ? "nextcloud" : "local",
     nextcloudUrl: nc ? nc.rootWebUrl : null,
   });
+});
+
+// Owner only: reset the guests' daily quota.
+app.post("/api/guest-quota/reset", requireAuth, (req, res) => {
+  if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
+  guard.resetToday();
+  res.json(guard.guestStatus());
 });
 
 // List clips, optionally filtered by access=public|private.
@@ -317,6 +324,7 @@ app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, u
     file && file.remotePath ? file.remotePath : null
   );
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
+  req.guestCreated = true;
 
   notify(isPrivate);
   res.status(201).json(clip);

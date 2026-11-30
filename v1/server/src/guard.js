@@ -13,8 +13,8 @@ const num = (name, def) => {
 };
 
 const LIMITS = {
-  clipsPerMin: num("GUEST_CLIPS_PER_MIN", 30),
-  clipsPerDay: num("GUEST_CLIPS_PER_DAY", 500),
+  clipsPerMin: num("GUEST_CLIPS_PER_MIN", 3),
+  clipsPerDay: num("GUEST_CLIPS_PER_DAY", 3),
   bytesPerDay: num("GUEST_MB_PER_DAY", 2048) * 1024 * 1024,
   parallelUploads: num("GUEST_PARALLEL_UPLOADS", 3),
   requestsPerMin: num("GUEST_REQUESTS_PER_MIN", 300),
@@ -34,7 +34,8 @@ function tokenIsOwner(given) {
 const isOwner = (req) => tokenIsOwner(req.headers["x-free-token"]);
 
 // ---------------------------------------------------------------------------
-// Daily quota (rolling 24 h), kept in SQLite so a restart does not reset it.
+// Daily quota (calendar day, server time zone), kept in SQLite so a restart
+// does not reset it. The owner can reset it for the day (resetToday).
 // ---------------------------------------------------------------------------
 db.exec(`
   CREATE TABLE IF NOT EXISTS guest_usage (
@@ -49,13 +50,20 @@ const q = {
   since: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM guest_usage WHERE time > ?"),
   add: db.prepare("INSERT INTO guest_usage (time, bytes) VALUES (?, ?)"),
   setBytes: db.prepare("UPDATE guest_usage SET bytes = ? WHERE id = ?"),
+  remove: db.prepare("DELETE FROM guest_usage WHERE id = ?"),
   prune: db.prepare("DELETE FROM guest_usage WHERE time < ?"),
 };
 setInterval(() => q.prune.run(Date.now() - 2 * DAY), 3600 * 1000).unref();
 
+function startOfDay() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
 function usage() {
   const now = Date.now();
-  const day = q.since.get(now - DAY);
+  const day = q.since.get(startOfDay());
   const min = q.since.get(now - 60 * 1000);
   return { clipsToday: day.n, bytesToday: day.bytes, clipsLastMinute: min.n };
 }
@@ -118,7 +126,13 @@ function guestClipQuota(req, res, next) {
   }
   if (u.clipsToday >= LIMITS.clipsPerDay) {
     warn("clips per day");
-    return tooMany(res, `Limite atteinte : ${LIMITS.clipsPerDay} clips par jour sans token`, 3600);
+    const untilMidnight = Math.ceil((startOfDay() + DAY - Date.now()) / 1000);
+    return tooMany(
+      res,
+      `Limite atteinte : ${LIMITS.clipsPerDay} clips par jour sans token (pour tout le monde), ` +
+        "remise à zéro à minuit",
+      untilMidnight
+    );
   }
   const announced = Number(req.headers["content-length"]) || 0;
   if (u.bytesToday + announced > LIMITS.bytesPerDay) {
@@ -126,7 +140,7 @@ function guestClipQuota(req, res, next) {
     const left = Math.max(0, LIMITS.bytesPerDay - u.bytesToday);
     return tooMany(
       res,
-      `Quota du jour sans token dépassé (${Math.round(LIMITS.bytesPerDay / 1048576)} Mo par 24 h, ` +
+      `Quota du jour sans token dépassé (${Math.round(LIMITS.bytesPerDay / 1048576)} Mo par jour, ` +
         `${Math.round(left / 1048576)} Mo restants)`,
       3600
     );
@@ -146,7 +160,10 @@ function guestClipQuota(req, res, next) {
     if (done) return;
     done = true;
     if (isUpload) uploadsInFlight -= 1;
-    q.setBytes.run(res.statusCode < 300 ? req.guestBytes || 0 : 0, id);
+    // Only a clip actually created counts (a refused or aborted send does not
+    // use up one of the few daily clips; requestsPerMin still caps retries).
+    if (req.guestCreated) q.setBytes.run(req.guestBytes || 0, id);
+    else q.remove.run(id);
   };
   res.on("finish", finish);
   res.on("close", finish);
@@ -175,6 +192,12 @@ const login = {
   retryAfter: () => loginFails.retryAfter(),
 };
 
+/** Owner action: forget today's guest usage (clips and bytes). */
+function resetToday() {
+  const n = db.prepare("DELETE FROM guest_usage WHERE time >= ?").run(startOfDay()).changes;
+  console.log(`[guard] guest quota reset by the owner (${n} entries)`);
+}
+
 function guestStatus() {
   const u = usage();
   return {
@@ -195,5 +218,6 @@ module.exports = {
   guestClipQuota,
   guestDelete,
   guestStatus,
+  resetToday,
   login,
 };

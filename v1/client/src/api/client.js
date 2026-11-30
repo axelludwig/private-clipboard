@@ -56,6 +56,11 @@ export async function getLimits() {
   return data;
 }
 
+export async function resetGuestQuota() {
+  const { data } = await http.post("/guest-quota/reset");
+  return data;
+}
+
 export async function login(password) {
   const { data } = await http.post("/login", { password });
   return data.token;
