@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AppBar,
   Toolbar,
@@ -15,12 +15,16 @@ import PublicRoundedIcon from "@mui/icons-material/PublicRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
 import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
+import AllInclusiveRoundedIcon from "@mui/icons-material/AllInclusiveRounded";
 
 import { useAuth } from "./context/AuthContext.jsx";
 import { useColorMode } from "./context/ColorMode.jsx";
+import { getLimits } from "./api/client.js";
 import Login from "./components/Login.jsx";
 import Frame from "./components/Frame.jsx";
 import Logo from "./components/Logo.jsx";
+import Settings from "./components/Settings.jsx";
 
 const TAB_KEY = "pc_tab";
 
@@ -34,6 +38,16 @@ export default function App() {
       return "public";
     }
   });
+
+  const [limits, setLimits] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    getLimits()
+      .then(setLimits)
+      .catch((err) => err?.response?.status === 401 && logout());
+  }, [isAuthenticated, logout]);
 
   const changeTab = (_, value) => {
     if (!value) return;
@@ -79,6 +93,15 @@ export default function App() {
               Privé
             </ToggleButton>
           </ToggleButtonGroup>
+          <Tooltip title={limits?.freeMode ? "Réglages · mode libre actif" : "Réglages"}>
+            <IconButton
+              onClick={() => setSettingsOpen(true)}
+              size="small"
+              sx={{ color: limits?.freeMode ? "primary.main" : "text.secondary" }}
+            >
+              {limits?.freeMode ? <AllInclusiveRoundedIcon /> : <SettingsRoundedIcon />}
+            </IconButton>
+          </Tooltip>
           <Tooltip title={mode === "dark" ? "Thème clair" : "Thème sombre"}>
             <IconButton onClick={toggle} size="small" sx={{ color: "text.secondary" }}>
               {mode === "dark" ? <LightModeRoundedIcon /> : <DarkModeRoundedIcon />}
@@ -94,8 +117,15 @@ export default function App() {
 
       <Box sx={{ maxWidth: 780, mx: "auto", px: { xs: 2, sm: 3 }, py: { xs: 2.5, sm: 4 } }}>
         {/* key: clean remount (and socket reconnect) when switching tabs */}
-        <Frame key={tab} access={tab} />
+        <Frame key={tab} access={tab} limits={limits} />
       </Box>
+
+      <Settings
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        limits={limits}
+        onLimits={setLimits}
+      />
     </Box>
   );
 }

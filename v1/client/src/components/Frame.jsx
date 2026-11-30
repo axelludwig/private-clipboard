@@ -9,7 +9,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import Composer from "./Composer.jsx";
 import Clips from "./Clips.jsx";
 
-export default function Frame({ access }) {
+export default function Frame({ access, limits }) {
   const { logout } = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [clips, setClips] = useState(null); // null = loading
@@ -67,7 +67,7 @@ export default function Frame({ access }) {
 
   return (
     <Stack spacing={3}>
-      <Composer isPrivate={access === "private"} onCreated={refresh} />
+      <Composer isPrivate={access === "private"} limits={limits} onCreated={refresh} />
 
       {clips?.length > 0 && (
         <Stack direction="row" spacing={2} alignItems="center">

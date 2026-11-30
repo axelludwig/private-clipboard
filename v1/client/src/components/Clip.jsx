@@ -7,6 +7,7 @@ import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import DeleteForeverRoundedIcon from "@mui/icons-material/DeleteForeverRounded";
+import CloudRoundedIcon from "@mui/icons-material/CloudRounded";
 import { useSnackbar } from "notistack";
 
 import { fileUrl, fetchFileBlob } from "../api/client.js";
@@ -112,6 +113,17 @@ export default function Clip({ clip, onDelete }) {
               rel="noopener noreferrer"
             >
               <OpenInNewRoundedIcon fontSize="small" />
+            </Action>
+          )}
+          {file?.nextcloud && (
+            <Action
+              title={`Voir dans Nextcloud (${file.nextcloud.path})`}
+              component="a"
+              href={file.nextcloud.folderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <CloudRoundedIcon fontSize="small" />
             </Action>
           )}
           {file && (

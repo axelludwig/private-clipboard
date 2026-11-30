@@ -25,5 +25,8 @@ db.exec(`
 const columns = db.prepare("PRAGMA table_info(clips)").all().map((c) => c.name);
 if (!columns.includes("filename")) db.exec("ALTER TABLE clips ADD COLUMN filename TEXT");
 if (!columns.includes("size")) db.exec("ALTER TABLE clips ADD COLUMN size INTEGER");
+// Where the file lives: NULL/'local' = data/images, 'nextcloud' = remote_path in Nextcloud.
+if (!columns.includes("storage")) db.exec("ALTER TABLE clips ADD COLUMN storage TEXT");
+if (!columns.includes("remote_path")) db.exec("ALTER TABLE clips ADD COLUMN remote_path TEXT");
 
 module.exports = { db, DATA_DIR, FILES_DIR };

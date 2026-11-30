@@ -3,9 +3,26 @@ import axios from "axios";
 // Relative base: the Vite dev proxy (and the production reverse proxy)
 // forward "/api" and "/socket.io" to the Node server.
 export const API_BASE = import.meta.env.VITE_API_BASE || "";
-export const MAX_FILE_MB = 25;
-
 const TOKEN_KEY = "pc_token";
+const FREE_KEY = "pc_free_token";
+
+/** Free-mode token (no size limit), set in the settings dialog. */
+export function getFreeToken() {
+  try {
+    return localStorage.getItem(FREE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setFreeToken(value) {
+  try {
+    if (value) localStorage.setItem(FREE_KEY, value);
+    else localStorage.removeItem(FREE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export function getToken() {
   try {
@@ -29,8 +46,15 @@ const http = axios.create({ baseURL: `${API_BASE}/api` });
 http.interceptors.request.use((config) => {
   const token = getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  const free = getFreeToken();
+  if (free) config.headers["X-Free-Token"] = free;
   return config;
 });
+
+export async function getLimits() {
+  const { data } = await http.get("/limits");
+  return data;
+}
 
 export async function login(password) {
   const { data } = await http.post("/login", { password });
@@ -53,6 +77,7 @@ export async function createClip({ content, isPrivate, file }, onProgress) {
   form.append("private", isPrivate ? "1" : "0");
   form.append("file", file, file.name || "fichier");
   const { data } = await http.post("/clips", form, {
+    timeout: 0,
     onUploadProgress: (e) => {
       if (onProgress && e.total) onProgress(Math.round((e.loaded * 100) / e.total));
     },

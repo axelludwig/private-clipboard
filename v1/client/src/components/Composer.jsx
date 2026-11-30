@@ -17,13 +17,20 @@ import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
 import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
 import { useSnackbar } from "notistack";
 
-import { createClip, MAX_FILE_MB } from "../api/client.js";
-import { formatSize } from "../utils.jsx";
+import { createClip } from "../api/client.js";
+import { formatSize, dayjs } from "../utils.jsx";
 import FileBadge from "./FileBadge.jsx";
 
 const PREVIEWABLE = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/;
 
-export default function Composer({ isPrivate, onCreated }) {
+// Screenshots pasted from the clipboard are all called "image.png": give them a dated name.
+function renamePasted(f) {
+  if (!/^image\.(png|jpe?g|gif|webp)$/i.test(f.name || "")) return f;
+  const ext = f.name.split(".").pop().toLowerCase();
+  return new File([f], `Capture ${dayjs().format("YYYY-MM-DD HH.mm.ss")}.${ext}`, { type: f.type });
+}
+
+export default function Composer({ isPrivate, limits, onCreated }) {
   const { enqueueSnackbar } = useSnackbar();
   const inputRef = useRef(null);
   const textRef = useRef(null);
@@ -34,12 +41,16 @@ export default function Composer({ isPrivate, onCreated }) {
   const [progress, setProgress] = useState(null); // null = idle
   const [dragging, setDragging] = useState(false);
   const busy = progress !== null;
+  const maxBytes = limits ? limits.maxBytes : 200 * 1024 * 1024;
+  const toNextcloud = limits?.storage === "nextcloud";
 
   const attach = useCallback(
     (f) => {
       if (!f) return;
-      if (f.size > MAX_FILE_MB * 1024 * 1024) {
-        enqueueSnackbar(`Fichier trop gros (${MAX_FILE_MB} Mo max)`, { variant: "warning" });
+      if (maxBytes && f.size > maxBytes) {
+        enqueueSnackbar(`Fichier trop gros (${formatSize(maxBytes)} max, sans limite en mode libre)`, {
+          variant: "warning",
+        });
         return;
       }
       setPreview((old) => {
@@ -48,7 +59,7 @@ export default function Composer({ isPrivate, onCreated }) {
       });
       setFile(f);
     },
-    [enqueueSnackbar]
+    [enqueueSnackbar, maxBytes]
   );
 
   const clearFile = useCallback(() => {
@@ -66,7 +77,7 @@ export default function Composer({ isPrivate, onCreated }) {
       const files = e.clipboardData?.files;
       if (files && files.length) {
         e.preventDefault();
-        attach(files[0]);
+        attach(renamePasted(files[0]));
         return;
       }
       const el = document.activeElement;
@@ -211,11 +222,20 @@ export default function Composer({ isPrivate, onCreated }) {
         )}
 
         {busy && file && (
-          <LinearProgress
-            variant="determinate"
-            value={progress}
-            sx={{ mt: 1.5, height: 5, borderRadius: 3 }}
-          />
+          <Box sx={{ mt: 1.5 }}>
+            <LinearProgress
+              variant={progress >= 100 ? "indeterminate" : "determinate"}
+              value={progress}
+              sx={{ height: 5, borderRadius: 3 }}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+              {progress >= 100
+                ? toNextcloud
+                  ? "Rangement dans Nextcloud…"
+                  : "Finalisation…"
+                : `Envoi… ${progress} %`}
+            </Typography>
+          </Box>
         )}
 
         <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1.5 }}>

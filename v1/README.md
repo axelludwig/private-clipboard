@@ -14,6 +14,8 @@ This is a clean rewrite inspired by the original app:
 - Login with a shared password → signed token (JWT). No hardcoded API keys.
 - Parameterized SQL everywhere (no string concatenation / injection).
 - Any file can be attached (images, PDF, archives…), served through short-lived signed links; only raster images and PDF are shown inline, everything else (SVG/HTML included) is a download.
+- Files up to 200 MB by default (`MAX_FILE_MB`), or any size in **free mode** (token set in the settings dialog, `FREE_MODE_TOKEN`).
+- Optional **Nextcloud storage**: attachments are streamed in chunks to a Nextcloud folder over WebDAV (no local copy), so they sync to every Nextcloud client. Deleting a clip moves the file to the Nextcloud trash bin.
 - Secrets live in `.env`, never in the code.
 
 ---
