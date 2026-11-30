@@ -10,7 +10,10 @@ const CHUNK_SIZE = 32 * 1024 * 1024; // Nextcloud v2 chunks: 5 MiB to 5 GiB (las
 function createNextcloud({ url, user, password, dir, connectHost }) {
   const base = new URL(url);
   const lib = base.protocol === "https:" ? https : http;
+  // Two pools: file reads (videos are streamed, often aborted by the browser)
+  // must never starve uploads, deletes and moves.
   const agent = new lib.Agent({ keepAlive: true, maxSockets: 8 });
+  const downloadAgent = new lib.Agent({ keepAlive: true, maxSockets: 32 });
   const auth = "Basic " + Buffer.from(`${user}:${password}`).toString("base64");
 
   // Talk to the local nginx directly (keeps TLS + SNI for the real host name).
@@ -31,7 +34,7 @@ function createNextcloud({ url, user, password, dir, connectHost }) {
   const uploadsUrl = (id, chunk) =>
     `${base.origin}/remote.php/dav/uploads/${encodeURIComponent(user)}/${id}${chunk ? `/${chunk}` : ""}`;
 
-  function request(method, target, { headers = {}, body } = {}) {
+  function request(method, target, { headers = {}, body, via = agent, idleMs = 3600 * 1000 } = {}) {
     return new Promise((resolve, reject) => {
       const u = new URL(target);
       const req = lib.request(
@@ -42,13 +45,13 @@ function createNextcloud({ url, user, password, dir, connectHost }) {
           port: u.port || undefined,
           path: u.pathname + u.search,
           servername: u.hostname,
-          agent,
+          agent: via,
           lookup,
           headers: { Authorization: auth, ...headers },
         },
         resolve
       );
-      req.setTimeout(3600 * 1000, () => req.destroy(new Error(`Nextcloud ${method} timeout`)));
+      req.setTimeout(idleMs, () => req.destroy(new Error(`Nextcloud ${method} timeout`)));
       req.on("error", reject);
       req.end(body);
     });
@@ -150,9 +153,16 @@ function createNextcloud({ url, user, password, dir, connectHost }) {
     return { remotePath: rel, name, size: total };
   }
 
-  /** Raw GET (Range forwarded). Caller pipes the response. */
+  /**
+   * Raw GET (Range forwarded). The caller must consume or destroy the response.
+   * A read paused for 5 min (nobody consuming it) is dropped, freeing its socket.
+   */
   function download(rel, range) {
-    return request("GET", filesUrl(rel), { headers: range ? { Range: range } : {} });
+    return request("GET", filesUrl(rel), {
+      headers: range ? { Range: range } : {},
+      via: downloadAgent,
+      idleMs: 5 * 60 * 1000,
+    });
   }
 
   async function remove(rel) {

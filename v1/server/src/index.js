@@ -4,6 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const http = require("http");
 const crypto = require("crypto");
+const { pipeline } = require("stream");
 
 const express = require("express");
 const cors = require("cors");
@@ -395,11 +396,23 @@ app.get("/api/files/:name", async (req, res) => {
   if (row.storage === "nextcloud") {
     if (!nc || !row.remote_path) return res.status(404).end();
     let upstream;
+    let clientGone = false;
+    res.once("close", () => {
+      clientGone = true;
+      if (upstream) upstream.destroy();
+    });
     try {
       upstream = await nc.download(row.remote_path, req.headers.range);
     } catch (err) {
       console.error("nextcloud download failed:", err.message);
       return res.status(502).end();
+    }
+    // The browser often aborts media requests (video seeking, range probing),
+    // possibly while we were waiting for Nextcloud: never leave the upstream
+    // response paused, it would hold a pooled socket forever.
+    if (clientGone || res.destroyed || req.destroyed) {
+      upstream.destroy();
+      return undefined;
     }
     if (upstream.statusCode !== 200 && upstream.statusCode !== 206) {
       upstream.resume();
@@ -411,8 +424,8 @@ app.get("/api/files/:name", async (req, res) => {
     for (const h of ["content-length", "content-range", "accept-ranges", "last-modified", "etag"]) {
       if (upstream.headers[h]) res.setHeader(h, upstream.headers[h]);
     }
-    res.on("close", () => upstream.destroy());
-    upstream.pipe(res);
+    // pipeline destroys both sides when either one closes or fails.
+    pipeline(upstream, res, () => {});
     return undefined;
   }
 
