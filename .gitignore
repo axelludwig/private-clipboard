@@ -1,1 +1,10 @@
 react-client/.env
+
+# Secrets — never commit real credentials
+api/db-config.json
+**/.env
+!**/.env.example
+
+# Dependencies / build output
+**/node_modules/
+v1/client/dist/
