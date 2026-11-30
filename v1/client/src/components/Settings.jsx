@@ -96,11 +96,21 @@ export default function Settings({ open, onClose, limits, onLimits }) {
               </Typography>
               <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between">
                 <Typography variant="body2" color="text.secondary">
-                  Aujourd'hui, pour tout le monde : <b>{Math.min(g.clipsToday, g.clipsPerDay)} / {g.clipsPerDay}</b> clips,{" "}
-                  {formatSize(g.bytesToday)} envoyés. Remise à zéro à minuit.
+                  {limits.owner ? (
+                    <>
+                      Aujourd'hui : {g.totalClipsToday} clip{g.totalClipsToday > 1 ? "s" : ""} sans token,
+                      depuis {g.guestIpsToday} adresse{g.guestIpsToday > 1 ? "s" : ""} ({formatSize(g.totalBytesToday)}).
+                      Chacune a droit à {g.clipsPerDay} clips par jour.
+                    </>
+                  ) : (
+                    <>
+                      Aujourd'hui, depuis ton adresse : <b>{Math.min(g.clipsToday, g.clipsPerDay)} / {g.clipsPerDay}</b> clips.
+                    </>
+                  )}{" "}
+                  Remise à zéro à minuit.
                 </Typography>
                 {limits.owner && (
-                  <Button size="small" variant="outlined" onClick={resetQuota} disabled={busy || !g.clipsToday} sx={{ flexShrink: 0 }}>
+                  <Button size="small" variant="outlined" onClick={resetQuota} disabled={busy || !g.totalClipsToday} sx={{ flexShrink: 0 }}>
                     Remettre à zéro
                   </Button>
                 )}

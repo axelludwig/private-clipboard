@@ -237,12 +237,12 @@ app.get("/api/health", (req, res) => res.json({ ok: true }));
 
 app.post("/api/login", (req, res) => {
   if (guard.login.blocked(req)) {
-    res.setHeader("Retry-After", String(guard.login.retryAfter()));
+    res.setHeader("Retry-After", String(guard.login.retryAfter(req)));
     return res.status(429).json({ error: "Trop d'essais ratés, connexion bloquée pour un moment" });
   }
   const { password } = req.body || {};
   if (!passwordIsValid(password)) {
-    guard.login.failed();
+    guard.login.failed(req);
     return res.status(401).json({ error: "Wrong password" });
   }
   res.json({ token: createToken() });
@@ -255,7 +255,7 @@ app.get("/api/limits", requireAuth, guard.guestRequests, (req, res) => {
     maxBytes: free ? null : MAX_FILE_MB * 1024 * 1024,
     freeMode: free,
     owner: free,
-    guest: guard.guestStatus(),
+    guest: guard.guestStatus(req),
     freeModeAvailable: !!FREE_MODE_TOKEN,
     tokenRejected: !free && !!req.headers["x-free-token"],
     storage: nc ? "nextcloud" : "local",
@@ -267,7 +267,7 @@ app.get("/api/limits", requireAuth, guard.guestRequests, (req, res) => {
 app.post("/api/guest-quota/reset", requireAuth, (req, res) => {
   if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
   guard.resetToday();
-  res.json(guard.guestStatus());
+  res.json(guard.guestStatus(req));
 });
 
 // List clips, optionally filtered by access=public|private.

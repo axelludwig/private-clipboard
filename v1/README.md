@@ -15,7 +15,7 @@ This is a clean rewrite inspired by the original app:
 - Parameterized SQL everywhere (no string concatenation / injection).
 - Any file can be attached (images, PDF, archives…), served through short-lived signed links; only raster images and PDF are shown inline, everything else (SVG/HTML included) is a download.
 - Files up to 200 MB by default (`MAX_FILE_MB`), or any size in **free mode** (token set in the settings dialog, `FREE_MODE_TOKEN`).
-- **Private clips** are only listed (and live updates about them only sent) to browsers holding the token; without it the app shows public clips only, with a small global daily quota (`GUEST_*`, 3 clips a day by default, which the token holder can reset from the settings) and a lockout after repeated failed logins.
+- **Private clips** are only listed (and live updates about them only sent) to browsers holding the token; without it the app shows public clips only, with a small daily quota per IP (`GUEST_*`, 3 clips a day by default, plus global ceilings), which the token holder can reset from the settings and a lockout after repeated failed logins.
 - Optional **Nextcloud storage**: attachments are streamed in chunks to a Nextcloud folder over WebDAV (no local copy), so they sync to every Nextcloud client. Deleting a clip moves the file to the Nextcloud trash bin.
 - Secrets live in `.env`, never in the code.
 
