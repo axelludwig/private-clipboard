@@ -36,6 +36,38 @@ function renamePasted(f, index) {
   });
 }
 
+// Intrinsic size of an image or video, read locally before upload so the clip
+// can reserve its exact space later. Never blocks the upload (5 s max).
+function readMediaSize(file) {
+  const type = file.type || "";
+  const isVideo = type.startsWith("video/");
+  if (!isVideo && !type.startsWith("image/")) return Promise.resolve({});
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    let settled = false;
+    const done = (w, h) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(w > 0 && h > 0 ? { width: w, height: h } : {});
+    };
+    setTimeout(() => done(0, 0), 5000);
+    if (isVideo) {
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.muted = true;
+      v.onloadedmetadata = () => done(v.videoWidth, v.videoHeight);
+      v.onerror = () => done(0, 0);
+      v.src = url;
+    } else {
+      const img = new Image();
+      img.onload = () => done(img.naturalWidth, img.naturalHeight);
+      img.onerror = () => done(0, 0);
+      img.src = url;
+    }
+  });
+}
+
 let nextId = 1;
 
 function AttachmentRow({ item, onRemove, disabled }) {
@@ -256,7 +288,8 @@ export default function Composer({ isPrivate, limits, onCreated }) {
       for (const it of queue) {
         update(it.id, { status: "uploading", progress: 0, error: null });
         try {
-          await createClip({ content: text, isPrivate, file: it.file }, (p) =>
+          const size = await readMediaSize(it.file);
+          await createClip({ content: text, isPrivate, file: it.file, ...size }, (p) =>
             update(it.id, { progress: p })
           );
           update(it.id, { status: "done", progress: 100 });

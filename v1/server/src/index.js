@@ -113,18 +113,24 @@ class Forbidden extends Error {}
 
 const isPrivateValue = (p) => p === true || p === 1 || p === "1" || p === "true";
 
+// Width/height sent by the client for images and videos: a positive integer or nothing.
+const mediaDim = (v) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 && n <= 100000 ? n : null;
+};
+
 // ---------------------------------------------------------------------------
 // Prepared statements
 // ---------------------------------------------------------------------------
-const COLS = "id, content, imagesrc, filename, size, time, private, storage, remote_path";
+const COLS = "id, content, imagesrc, filename, size, time, private, storage, remote_path, width, height";
 const q = {
   listAll: db.prepare(`SELECT ${COLS} FROM clips ORDER BY time DESC`),
   listByPrivate: db.prepare(`SELECT ${COLS} FROM clips WHERE private = ? ORDER BY time DESC`),
   getById: db.prepare(`SELECT ${COLS} FROM clips WHERE id = ?`),
   getByStored: db.prepare(`SELECT ${COLS} FROM clips WHERE imagesrc = ?`),
   insert: db.prepare(
-    `INSERT INTO clips (content, imagesrc, filename, size, time, private, storage, remote_path)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO clips (content, imagesrc, filename, size, time, private, storage, remote_path, width, height)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ),
   remove: db.prepare("DELETE FROM clips WHERE id = ?"),
 };
@@ -143,10 +149,14 @@ function fileInfo(row) {
     }
   }
   const inNextcloud = row.storage === "nextcloud" && nc;
+  const kind = kindOf(stored);
+  const media = (kind === "image" || kind === "video") && row.width > 0 && row.height > 0;
   return {
     name: row.filename || stored,
     size,
-    kind: kindOf(stored),
+    kind,
+    width: media ? row.width : null,
+    height: media ? row.height : null,
     url,
     downloadUrl: `${url}&dl=1`,
     nextcloud: inNextcloud ? { path: row.remote_path, folderUrl: nc.folderWebUrl(row.remote_path) } : null,
@@ -321,7 +331,9 @@ app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, u
     new Date().toISOString(),
     isPrivate,
     file ? (file.remotePath ? "nextcloud" : "local") : null,
-    file && file.remotePath ? file.remotePath : null
+    file && file.remotePath ? file.remotePath : null,
+    file ? mediaDim(body.width) : null,
+    file ? mediaDim(body.height) : null
   );
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
   req.guestCreated = true;

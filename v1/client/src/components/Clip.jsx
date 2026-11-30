@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button } from "@mui/material";
+import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button, Skeleton } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
@@ -24,6 +24,88 @@ function Action({ title, children, ...props }) {
         {children}
       </IconButton>
     </Tooltip>
+  );
+}
+
+const MAX_IMAGE_HEIGHT = 380;
+const MAX_VIDEO_HEIGHT = 440;
+
+// Image or video that reserves its final size up-front (width/height measured
+// at upload) so the list does not jump, with a skeleton until it has loaded.
+// Older clips without dimensions get a placeholder of a fixed height instead.
+function Media({ file, spaced, onCopyImage }) {
+  const [loaded, setLoaded] = useState(false);
+  const isVideo = file.kind === "video";
+  const maxH = isVideo ? MAX_VIDEO_HEIGHT : MAX_IMAGE_HEIGHT;
+  const { width: w, height: h } = file;
+  const hasDims = w > 0 && h > 0;
+
+  const wrapSx = hasDims
+    ? {
+        width: "100%",
+        maxWidth: `${Math.round(Math.min(w, (maxH * w) / h))}px`,
+        aspectRatio: `${w} / ${h}`,
+      }
+    : isVideo
+      ? { width: "100%", ...(loaded ? {} : { minHeight: 220 }) }
+      : { width: "fit-content", maxWidth: "100%", ...(loaded ? {} : { width: "100%", height: 200 }) };
+
+  const mediaSx = {
+    display: "block",
+    borderRadius: 2.5,
+    opacity: loaded ? 1 : 0,
+    transition: "opacity .25s ease",
+    ...(hasDims
+      ? { width: "100%", height: "100%", objectFit: "contain" }
+      : { maxWidth: "100%", maxHeight: maxH, ...(isVideo ? { width: "100%" } : { objectFit: "contain" }) }),
+  };
+
+  const onReady = () => setLoaded(true);
+  // An image already in the browser cache may be complete before React listens.
+  const imgRef = (el) => {
+    if (el && el.complete && el.naturalWidth && !loaded) setLoaded(true);
+  };
+
+  return (
+    <Box sx={{ position: "relative", mt: spaced ? 1.5 : 0, mx: "auto", ...wrapSx }}>
+      {!loaded && (
+        <Skeleton
+          variant="rounded"
+          animation="wave"
+          sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", borderRadius: 2.5 }}
+        />
+      )}
+      {isVideo ? (
+        <Box
+          component="video"
+          src={fileUrl(file.url)}
+          controls
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={onReady}
+          onError={onReady}
+          sx={{ ...mediaSx, bgcolor: "#000" }}
+        />
+      ) : (
+        <Tooltip title="Cliquer pour copier l'image" placement="top" followCursor>
+          <Box
+            component="img"
+            ref={imgRef}
+            src={fileUrl(file.url)}
+            alt={file.name}
+            loading="lazy"
+            onLoad={onReady}
+            onError={onReady}
+            onClick={onCopyImage}
+            sx={{
+              ...mediaSx,
+              cursor: "copy",
+              bgcolor: (t) => alpha(t.palette.text.primary, 0.04),
+            }}
+          />
+        </Tooltip>
+      )}
+    </Box>
   );
 }
 
@@ -176,46 +258,8 @@ export default function Clip({ clip, onDelete }) {
         </Box>
       )}
 
-      {file?.kind === "image" && (
-        <Tooltip title="Cliquer pour copier l'image" placement="top" followCursor>
-          <Box
-            component="img"
-            src={fileUrl(file.url)}
-            alt={file.name}
-            loading="lazy"
-            onClick={copyImage}
-            sx={{
-              mt: content ? 1.5 : 0,
-              display: "block",
-              mx: "auto",
-              maxWidth: "100%",
-              maxHeight: 380,
-              borderRadius: 2.5,
-              objectFit: "contain",
-              cursor: "copy",
-              bgcolor: (t) => alpha(t.palette.text.primary, 0.04),
-            }}
-          />
-        </Tooltip>
-      )}
-
-      {file?.kind === "video" && (
-        <Box
-          component="video"
-          src={fileUrl(file.url)}
-          controls
-          playsInline
-          preload="metadata"
-          sx={{
-            mt: content ? 1.5 : 0,
-            display: "block",
-            mx: "auto",
-            width: "100%",
-            maxHeight: 440,
-            borderRadius: 2.5,
-            bgcolor: "#000",
-          }}
-        />
+      {(file?.kind === "image" || file?.kind === "video") && (
+        <Media file={file} spaced={!!content} onCopyImage={copyImage} />
       )}
 
       {isCard && (

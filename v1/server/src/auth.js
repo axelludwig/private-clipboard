@@ -52,8 +52,12 @@ function fileSignature(name, exp) {
     .digest("base64url");
 }
 
+// The expiry is rounded up to the hour so a file keeps the same URL across list
+// refreshes: the browser cache is reused and media are not reloaded (or videos
+// reset) on every update. Links stay valid between ttl and ttl + 1 h.
+const SIGN_BUCKET = 3600;
 function signFile(name, ttlSeconds) {
-  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const exp = Math.ceil((Date.now() / 1000 + ttlSeconds) / SIGN_BUCKET) * SIGN_BUCKET;
   return { exp, sig: fileSignature(name, exp) };
 }
 
