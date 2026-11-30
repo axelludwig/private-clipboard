@@ -1,0 +1,32 @@
+name: CI
+
+# Fast feedback on every push and PR. Runs on GitHub-hosted runners (never on
+# the self-hosted machine) so untrusted PR code can't run on your server.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install server dependencies
+        working-directory: v1/server
+        run: npm install
+
+      - name: Syntax-check server
+        working-directory: v1/server
+        run: node --check src/index.js && node --check src/db.js && node --check src/auth.js
+
+      - name: Build client
+        working-directory: v1/client
+        run: |
+          npm install
+          npm run build

@@ -1,0 +1,26 @@
+name: Deploy
+
+# Deploys to your WSL Ubuntu server via a self-hosted runner.
+# IMPORTANT: only runs on push to master (trusted code). It is NOT triggered by
+# pull_request, so code from forks never runs on your machine.
+on:
+  push:
+    branches: [master]
+
+# Never run two deploys at once.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy
+        run: bash v1/scripts/deploy.sh
+        env:
+          # Optional overrides (set as repo Variables if the defaults don't fit):
+          APP_DIR: ${{ vars.APP_DIR }}
+          DEPLOY_BRANCH: master
