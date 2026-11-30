@@ -1,8 +1,10 @@
 # Private Clipboard — v1
 
-A small self-hosted "private clipboard": paste text or images from one machine
-and copy them back from another. Clips are split into **Public** and **Private**
-tabs, with live updates across open browsers.
+A small self-hosted "private clipboard": paste text, images or videos from one
+machine and copy them back from another. Clips are split into **Public** and
+**Private** tabs, with live updates across open browsers. Media dimensions are
+stored so the UI reserves space up-front (no layout shift) and shows a skeleton
+while loading.
 
 This is a clean rewrite inspired by the original app:
 
@@ -85,11 +87,12 @@ You chose to handle the reverse proxy yourself; here is the shape of it:
 |--------|----------------------|------|--------------------------------------|---------|
 | POST   | `/api/login`         | no   | `{ password }`                       | `{ token }` |
 | GET    | `/api/clips`         | yes  | `?access=public\|private`            | `Clip[]` |
-| POST   | `/api/clips`         | yes  | `{ content, imagesrc?, private }`    | `Clip` |
+| POST   | `/api/clips`         | yes  | `{ content, imagesrc?, mediatype?, width?, height?, private }` | `Clip` |
 | DELETE | `/api/clips/:id`     | yes  | —                                    | `{ id }` |
-| POST   | `/api/upload`        | yes  | multipart `image`                    | `{ imagesrc }` |
-| GET    | `/api/images/:name`  | yes  | header token or `?token=`            | image file |
+| POST   | `/api/upload`        | yes  | multipart `image` (image or video)   | `{ imagesrc }` |
+| GET    | `/api/images/:name`  | yes  | header token or `?token=`            | media file (supports Range) |
 
-`Clip = { id, content, imagesrc, time, private }`.
+`Clip = { id, content, imagesrc, mediatype, width, height, time, private }`
+(`mediatype` is `"image"` or `"video"`).
 Auth is a Bearer token in the `Authorization` header (images also accept a
 `?token=` query param so `<img>` tags work).

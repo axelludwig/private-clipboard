@@ -1,4 +1,5 @@
-import { Paper, Stack, Box, Typography, IconButton, Tooltip } from "@mui/material";
+import { useState } from "react";
+import { Paper, Stack, Box, Typography, IconButton, Tooltip, Skeleton } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DownloadIcon from "@mui/icons-material/CloudDownload";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -6,6 +7,8 @@ import dayjs from "dayjs";
 import { useSnackbar } from "notistack";
 
 import { imageUrl, fetchImageBlob } from "../api/client.js";
+
+const MAX_MEDIA_HEIGHT = 320;
 
 // Copy a Blob image to the clipboard. Browsers only reliably accept PNG,
 // so non-PNG images are converted on a canvas first.
@@ -30,9 +33,73 @@ async function copyImageBlobToClipboard(blob) {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": out })]);
 }
 
+// Media viewer that reserves its final size up-front (via known width/height)
+// so the layout does not jump, with a skeleton shown until it has loaded.
+function Media({ clip, onCopyImage }) {
+  const { imagesrc, mediatype, width, height } = clip;
+  const [loaded, setLoaded] = useState(false);
+  const isVideo = mediatype === "video";
+  const hasDims = width > 0 && height > 0;
+
+  // With known dimensions: cap the rendered height while keeping the exact
+  // aspect ratio, so the reserved box equals the final box (no layout shift).
+  const wrapSx = hasDims
+    ? {
+        width: "100%",
+        maxWidth: `${Math.round(Math.min(width, (MAX_MEDIA_HEIGHT * width) / height))}px`,
+        aspectRatio: `${width} / ${height}`,
+      }
+    : { width: "100%", maxWidth: 480, ...(loaded ? {} : { minHeight: 180 }) };
+
+  const mediaSx = {
+    display: "block",
+    width: "100%",
+    height: hasDims ? "100%" : "auto",
+    borderRadius: 1,
+    objectFit: "contain",
+    opacity: loaded ? 1 : 0,
+    transition: "opacity .25s ease",
+  };
+
+  return (
+    <Box sx={{ position: "relative", mt: 1, ...wrapSx }}>
+      {!loaded && (
+        <Skeleton
+          variant="rectangular"
+          animation="wave"
+          sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", borderRadius: 1 }}
+        />
+      )}
+      {isVideo ? (
+        <Box
+          component="video"
+          src={imageUrl(imagesrc)}
+          controls
+          preload="metadata"
+          onLoadedData={() => setLoaded(true)}
+          sx={{ ...mediaSx, bgcolor: "#000" }}
+        />
+      ) : (
+        <Tooltip title="Click to copy image">
+          <Box
+            component="img"
+            src={imageUrl(imagesrc)}
+            alt=""
+            loading="lazy"
+            onLoad={() => setLoaded(true)}
+            onClick={onCopyImage}
+            sx={{ ...mediaSx, cursor: "pointer" }}
+          />
+        </Tooltip>
+      )}
+    </Box>
+  );
+}
+
 export default function Clip({ clip, onDelete }) {
   const { enqueueSnackbar } = useSnackbar();
-  const { id, content, imagesrc, time } = clip;
+  const { id, content, imagesrc, mediatype, time } = clip;
+  const isVideo = mediatype === "video";
 
   const copyContent = async () => {
     if (!content) return;
@@ -86,7 +153,7 @@ export default function Clip({ clip, onDelete }) {
               fontStyle: content ? "normal" : "italic",
             }}
           >
-            {content || "(image only)"}
+            {content || (imagesrc ? `(${isVideo ? "video" : "image"} only)` : "")}
           </Box>
         </Tooltip>
 
@@ -97,7 +164,7 @@ export default function Clip({ clip, onDelete }) {
         </Tooltip>
 
         {imagesrc && (
-          <Tooltip title="Download image">
+          <Tooltip title={`Download ${isVideo ? "video" : "image"}`}>
             <IconButton size="small" onClick={download}>
               <DownloadIcon fontSize="small" />
             </IconButton>
@@ -119,26 +186,7 @@ export default function Clip({ clip, onDelete }) {
         </Tooltip>
       </Stack>
 
-      {imagesrc && (
-        <Tooltip title="Click to copy image">
-          <Box
-            component="img"
-            src={imageUrl(imagesrc)}
-            alt=""
-            loading="lazy"
-            onClick={copyImage}
-            sx={{
-              mt: 1,
-              maxWidth: "100%",
-              maxHeight: 300,
-              borderRadius: 1,
-              objectFit: "contain",
-              cursor: "pointer",
-              display: "block",
-            }}
-          />
-        </Tooltip>
-      )}
+      {imagesrc && <Media clip={clip} onCopyImage={copyImage} />}
     </Paper>
   );
 }

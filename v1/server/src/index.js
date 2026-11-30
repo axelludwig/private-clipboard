@@ -34,13 +34,14 @@ app.use(express.json());
 // ---------------------------------------------------------------------------
 // Prepared statements
 // ---------------------------------------------------------------------------
+const CLIP_COLS = "id, content, imagesrc, mediatype, width, height, time, private";
 const q = {
-  listAll: db.prepare("SELECT id, content, imagesrc, time, private FROM clips ORDER BY time DESC"),
-  listByPrivate: db.prepare(
-    "SELECT id, content, imagesrc, time, private FROM clips WHERE private = ? ORDER BY time DESC"
-  ),
+  listAll: db.prepare(`SELECT ${CLIP_COLS} FROM clips ORDER BY time DESC`),
+  listByPrivate: db.prepare(`SELECT ${CLIP_COLS} FROM clips WHERE private = ? ORDER BY time DESC`),
   getById: db.prepare("SELECT * FROM clips WHERE id = ?"),
-  insert: db.prepare("INSERT INTO clips (content, imagesrc, time, private) VALUES (?, ?, ?, ?)"),
+  insert: db.prepare(
+    "INSERT INTO clips (content, imagesrc, mediatype, width, height, time, private) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ),
   remove: db.prepare("DELETE FROM clips WHERE id = ?"),
 };
 
@@ -49,6 +50,9 @@ function rowToClip(row) {
     id: row.id,
     content: row.content,
     imagesrc: row.imagesrc || null,
+    mediatype: row.mediatype || null,
+    width: row.width || null,
+    height: row.height || null,
     time: row.time,
     private: !!row.private,
   };
@@ -67,8 +71,9 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB
-  fileFilter: (req, file, cb) => cb(null, file.mimetype.startsWith("image/")),
+  limits: { fileSize: 100 * 1024 * 1024 }, // 100 MB
+  fileFilter: (req, file, cb) =>
+    cb(null, file.mimetype.startsWith("image/") || file.mimetype.startsWith("video/")),
 });
 
 // ---------------------------------------------------------------------------
@@ -100,13 +105,16 @@ app.post("/api/clips", requireAuth, (req, res) => {
   const content = typeof req.body.content === "string" ? req.body.content : "";
   const imagesrc = req.body.imagesrc ? String(req.body.imagesrc) : null;
   const isPrivate = req.body.private ? 1 : 0;
+  const mediatype = imagesrc && typeof req.body.mediatype === "string" ? req.body.mediatype : null;
+  const width = imagesrc && Number.isFinite(+req.body.width) ? Math.round(+req.body.width) : null;
+  const height = imagesrc && Number.isFinite(+req.body.height) ? Math.round(+req.body.height) : null;
 
   if (!content.trim() && !imagesrc) {
     return res.status(400).json({ error: "A clip needs text or an image" });
   }
 
   const time = new Date().toISOString();
-  const info = q.insert.run(content, imagesrc, time, isPrivate);
+  const info = q.insert.run(content, imagesrc, mediatype, width, height, time, isPrivate);
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
 
   io.emit("update");

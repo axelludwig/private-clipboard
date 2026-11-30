@@ -25,4 +25,11 @@ db.exec(`
   );
 `);
 
+// Lightweight migration: add media metadata columns if they don't exist yet,
+// so the UI can reserve space (no layout shift) and render videos.
+const columns = db.prepare("PRAGMA table_info(clips)").all().map((c) => c.name);
+if (!columns.includes("mediatype")) db.exec("ALTER TABLE clips ADD COLUMN mediatype TEXT");
+if (!columns.includes("width")) db.exec("ALTER TABLE clips ADD COLUMN width INTEGER");
+if (!columns.includes("height")) db.exec("ALTER TABLE clips ADD COLUMN height INTEGER");
+
 module.exports = { db, DATA_DIR, IMAGES_DIR };
