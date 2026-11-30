@@ -1,8 +1,9 @@
 import axios from "axios";
 
-// Relative base: the Vite dev proxy (and your production reverse proxy)
+// Relative base: the Vite dev proxy (and the production reverse proxy)
 // forward "/api" and "/socket.io" to the Node server.
 export const API_BASE = import.meta.env.VITE_API_BASE || "";
+export const MAX_FILE_MB = 25;
 
 const TOKEN_KEY = "pc_token";
 
@@ -19,7 +20,7 @@ export function setToken(token) {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* ignore (private mode, etc.) */
+    /* private mode, etc. */
   }
 }
 
@@ -31,8 +32,6 @@ http.interceptors.request.use((config) => {
   return config;
 });
 
-// --- API calls -------------------------------------------------------------
-
 export async function login(password) {
   const { data } = await http.post("/login", { password });
   return data.token;
@@ -43,8 +42,21 @@ export async function getClips(access) {
   return data;
 }
 
-export async function createClip(payload) {
-  const { data } = await http.post("/clips", payload);
+/** Create a clip with optional file. onProgress receives 0-100 during upload. */
+export async function createClip({ content, isPrivate, file }, onProgress) {
+  if (!file) {
+    const { data } = await http.post("/clips", { content, private: isPrivate });
+    return data;
+  }
+  const form = new FormData();
+  form.append("content", content || "");
+  form.append("private", isPrivate ? "1" : "0");
+  form.append("file", file, file.name || "fichier");
+  const { data } = await http.post("/clips", form, {
+    onUploadProgress: (e) => {
+      if (onProgress && e.total) onProgress(Math.round((e.loaded * 100) / e.total));
+    },
+  });
   return data;
 }
 
@@ -52,25 +64,15 @@ export async function deleteClip(id) {
   await http.delete(`/clips/${id}`);
 }
 
-export async function uploadImage(file) {
-  const form = new FormData();
-  form.append("image", file, file.name);
-  const { data } = await http.post("/upload", form);
-  return data.imagesrc;
+/** Signed file links come from the API as "/api/files/…". */
+export function fileUrl(path) {
+  return `${API_BASE}${path}`;
 }
 
-/** URL for displaying an image in an <img> tag (token passed as query param). */
-export function imageUrl(name) {
-  const token = getToken();
-  return `${API_BASE}/api/images/${encodeURIComponent(name)}?token=${encodeURIComponent(token || "")}`;
-}
-
-/** Fetch an image as a Blob (used for clipboard copy and download). */
-export async function fetchImageBlob(name) {
-  const { data } = await http.get(`/images/${encodeURIComponent(name)}`, {
-    responseType: "blob",
-  });
-  return data;
+export async function fetchFileBlob(path) {
+  const res = await fetch(fileUrl(path));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.blob();
 }
 
 export default http;

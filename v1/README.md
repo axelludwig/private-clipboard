@@ -13,7 +13,7 @@ This is a clean rewrite inspired by the original app:
 - SQLite instead of MariaDB — a single file, nothing to install/configure.
 - Login with a shared password → signed token (JWT). No hardcoded API keys.
 - Parameterized SQL everywhere (no string concatenation / injection).
-- Images are served **behind authentication**, uploads are size/type limited.
+- Any file can be attached (images, PDF, archives…), served through short-lived signed links; only raster images and PDF are shown inline, everything else (SVG/HTML included) is a download.
 - Secrets live in `.env`, never in the code.
 
 ---

@@ -3,51 +3,99 @@ import {
   AppBar,
   Toolbar,
   Typography,
-  Button,
-  Tabs,
-  Tab,
-  Container,
+  IconButton,
+  Tooltip,
+  ToggleButton,
+  ToggleButtonGroup,
   Box,
 } from "@mui/material";
-import LogoutIcon from "@mui/icons-material/Logout";
+import { alpha } from "@mui/material/styles";
+import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
+import PublicRoundedIcon from "@mui/icons-material/PublicRounded";
+import LockRoundedIcon from "@mui/icons-material/LockRounded";
+import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
 
 import { useAuth } from "./context/AuthContext.jsx";
+import { useColorMode } from "./context/ColorMode.jsx";
 import Login from "./components/Login.jsx";
 import Frame from "./components/Frame.jsx";
+import Logo from "./components/Logo.jsx";
+
+const TAB_KEY = "pc_tab";
 
 export default function App() {
   const { isAuthenticated, logout } = useAuth();
-  const [tab, setTab] = useState("public"); // "public" | "private"
+  const { mode, toggle } = useColorMode();
+  const [tab, setTab] = useState(() => {
+    try {
+      return localStorage.getItem(TAB_KEY) === "private" ? "private" : "public";
+    } catch {
+      return "public";
+    }
+  });
+
+  const changeTab = (_, value) => {
+    if (!value) return;
+    setTab(value);
+    try {
+      localStorage.setItem(TAB_KEY, value);
+    } catch {
+      /* ignore */
+    }
+  };
 
   if (!isAuthenticated) return <Login />;
 
   return (
-    <Box sx={{ minHeight: "100%" }}>
-      <AppBar position="sticky" color="default" elevation={0} sx={{ bgcolor: "#1a1a1a" }}>
-        <Toolbar sx={{ gap: 2 }}>
-          <Typography variant="h6" sx={{ fontWeight: 700, flexGrow: 1 }}>
-            Private&nbsp;Clipboard
+    <Box sx={{ minHeight: "100vh" }}>
+      <AppBar
+        position="sticky"
+        color="transparent"
+        sx={{
+          border: 0,
+          borderBottom: 1,
+          borderColor: "divider",
+          backdropFilter: "saturate(180%) blur(14px)",
+          bgcolor: (t) => alpha(t.palette.background.default, 0.78),
+        }}
+      >
+        <Toolbar sx={{ gap: 1.5, width: "100%", maxWidth: 780, mx: "auto", px: { xs: 2, sm: 3 } }}>
+          <Logo />
+          <Typography
+            variant="subtitle1"
+            sx={{ fontWeight: 700, letterSpacing: "-0.01em", display: { xs: "none", sm: "block" } }}
+          >
+            Private Clipboard
           </Typography>
-          <Button color="inherit" startIcon={<LogoutIcon />} onClick={logout}>
-            Logout
-          </Button>
+          <Box sx={{ flexGrow: 1 }} />
+          <ToggleButtonGroup size="small" exclusive value={tab} onChange={changeTab}>
+            <ToggleButton value="public">
+              <PublicRoundedIcon sx={{ fontSize: 18, mr: 0.75 }} />
+              Public
+            </ToggleButton>
+            <ToggleButton value="private">
+              <LockRoundedIcon sx={{ fontSize: 18, mr: 0.75 }} />
+              Privé
+            </ToggleButton>
+          </ToggleButtonGroup>
+          <Tooltip title={mode === "dark" ? "Thème clair" : "Thème sombre"}>
+            <IconButton onClick={toggle} size="small" sx={{ color: "text.secondary" }}>
+              {mode === "dark" ? <LightModeRoundedIcon /> : <DarkModeRoundedIcon />}
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Se déconnecter">
+            <IconButton onClick={logout} size="small" sx={{ color: "text.secondary" }}>
+              <LogoutRoundedIcon />
+            </IconButton>
+          </Tooltip>
         </Toolbar>
-        <Tabs
-          value={tab}
-          onChange={(_, v) => setTab(v)}
-          variant="fullWidth"
-          textColor="primary"
-          indicatorColor="primary"
-        >
-          <Tab value="public" label="Public" />
-          <Tab value="private" label="Private" />
-        </Tabs>
       </AppBar>
 
-      <Container maxWidth="sm" sx={{ py: 3 }}>
-        {/* key forces a clean remount (and socket reconnect) when switching tabs */}
+      <Box sx={{ maxWidth: 780, mx: "auto", px: { xs: 2, sm: 3 }, py: { xs: 2.5, sm: 4 } }}>
+        {/* key: clean remount (and socket reconnect) when switching tabs */}
         <Frame key={tab} access={tab} />
-      </Container>
+      </Box>
     </Box>
   );
 }

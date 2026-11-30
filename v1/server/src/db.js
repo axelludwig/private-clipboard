@@ -2,15 +2,11 @@ const path = require("path");
 const fs = require("fs");
 const Database = require("better-sqlite3");
 
-const DATA_DIR = path.resolve(
-  __dirname,
-  "..",
-  process.env.DATA_DIR || "data"
-);
-const IMAGES_DIR = path.join(DATA_DIR, "images");
+const DATA_DIR = path.resolve(__dirname, "..", process.env.DATA_DIR || "data");
+// Uploaded files (images, PDFs, anything). The folder keeps its historical name.
+const FILES_DIR = path.join(DATA_DIR, "images");
 
-// Make sure the data + images folders exist.
-fs.mkdirSync(IMAGES_DIR, { recursive: true });
+fs.mkdirSync(FILES_DIR, { recursive: true, mode: 0o700 });
 
 const db = new Database(path.join(DATA_DIR, "clipboard.db"));
 db.pragma("journal_mode = WAL");
@@ -25,4 +21,9 @@ db.exec(`
   );
 `);
 
-module.exports = { db, DATA_DIR, IMAGES_DIR };
+// Migration: original file name + size for attachments (imagesrc = stored name).
+const columns = db.prepare("PRAGMA table_info(clips)").all().map((c) => c.name);
+if (!columns.includes("filename")) db.exec("ALTER TABLE clips ADD COLUMN filename TEXT");
+if (!columns.includes("size")) db.exec("ALTER TABLE clips ADD COLUMN size INTEGER");
+
+module.exports = { db, DATA_DIR, FILES_DIR };
