@@ -275,6 +275,11 @@ export default function Composer({ isPrivate, limits, onCreated }) {
               err?.response?.data?.error ||
               (status === 413 ? "Fichier trop gros" : "Échec de l'envoi"),
           });
+          // Quota reached: stop here, the remaining files stay in the list.
+          if (status === 429) {
+            failed += queue.length - sent - failed;
+            break;
+          }
         }
       }
 

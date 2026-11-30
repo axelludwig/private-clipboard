@@ -4,7 +4,7 @@ import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import { io } from "socket.io-client";
 import { useSnackbar } from "notistack";
 
-import { getClips, getToken, deleteClip, API_BASE } from "../api/client.js";
+import { getClips, getToken, getFreeToken, deleteClip, API_BASE } from "../api/client.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Composer from "./Composer.jsx";
 import Clips from "./Clips.jsx";
@@ -29,7 +29,7 @@ export default function Frame({ access, limits }) {
     refresh();
 
     const socket = io(API_BASE || undefined, {
-      auth: { token: getToken() },
+      auth: { token: getToken(), freeToken: getFreeToken() },
       transports: ["websocket"],
     });
     socket.on("update", refresh);
@@ -51,8 +51,8 @@ export default function Frame({ access, limits }) {
       await deleteClip(id);
       setClips((cs) => (cs || []).filter((c) => c.id !== id));
       enqueueSnackbar("Clip supprimé", { variant: "info" });
-    } catch {
-      enqueueSnackbar("Suppression impossible", { variant: "error" });
+    } catch (err) {
+      enqueueSnackbar(err?.response?.data?.error || "Suppression impossible", { variant: "error" });
     }
   };
 

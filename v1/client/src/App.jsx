@@ -49,6 +49,10 @@ export default function App() {
       .catch((err) => err?.response?.status === 401 && logout());
   }, [isAuthenticated, logout]);
 
+  // The private tab only exists with the owner token (set in the settings).
+  const owner = !!limits?.owner;
+  const shownTab = owner ? tab : "public";
+
   const changeTab = (_, value) => {
     if (!value) return;
     setTab(value);
@@ -83,17 +87,19 @@ export default function App() {
             Private Clipboard
           </Typography>
           <Box sx={{ flexGrow: 1 }} />
-          <ToggleButtonGroup size="small" exclusive value={tab} onChange={changeTab}>
-            <ToggleButton value="public">
-              <PublicRoundedIcon sx={{ fontSize: 18, mr: 0.75 }} />
-              Public
-            </ToggleButton>
-            <ToggleButton value="private">
-              <LockRoundedIcon sx={{ fontSize: 18, mr: 0.75 }} />
-              Privé
-            </ToggleButton>
-          </ToggleButtonGroup>
-          <Tooltip title={limits?.freeMode ? "Réglages · mode libre actif" : "Réglages"}>
+          {owner && (
+            <ToggleButtonGroup size="small" exclusive value={shownTab} onChange={changeTab}>
+              <ToggleButton value="public">
+                <PublicRoundedIcon sx={{ fontSize: 18, mr: 0.75 }} />
+                Public
+              </ToggleButton>
+              <ToggleButton value="private">
+                <LockRoundedIcon sx={{ fontSize: 18, mr: 0.75 }} />
+                Privé
+              </ToggleButton>
+            </ToggleButtonGroup>
+          )}
+          <Tooltip title={owner ? "Réglages · token actif" : "Réglages"}>
             <IconButton
               onClick={() => setSettingsOpen(true)}
               size="small"
@@ -116,8 +122,8 @@ export default function App() {
       </AppBar>
 
       <Box sx={{ maxWidth: 780, mx: "auto", px: { xs: 2, sm: 3 }, py: { xs: 2.5, sm: 4 } }}>
-        {/* key: clean remount (and socket reconnect) when switching tabs */}
-        <Frame key={tab} access={tab} limits={limits} />
+        {/* key: clean remount (and socket reconnect) when switching tabs or token */}
+        {limits && <Frame key={`${shownTab}-${owner}`} access={shownTab} limits={limits} />}
       </Box>
 
       <Settings

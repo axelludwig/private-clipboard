@@ -20,11 +20,13 @@ const {
   signFile,
   verifyFileSig,
 } = require("./auth");
+const guard = require("./guard");
 
 const PORT = Number(process.env.PORT) || 8000;
 const HOST = process.env.HOST || "0.0.0.0";
 const MAX_FILE_MB = Number(process.env.MAX_FILE_MB) || 200;
-const FREE_MODE_TOKEN = process.env.FREE_MODE_TOKEN || "";
+// Owner token: no size limit, private clips, no guest quota (see guard.js).
+const FREE_MODE_TOKEN = guard.OWNER_TOKEN;
 const FILE_URL_TTL = 6 * 3600; // signed file links stay valid 6 h (renewed on every list)
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
 const corsOptions = {
@@ -44,6 +46,7 @@ const nc =
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", "loopback"); // nginx on 127.0.0.1
 const server = http.createServer(app);
 server.requestTimeout = 0; // big uploads in free mode can take longer than Node's 5 min default
 const io = new Server(server, { cors: corsOptions });
@@ -104,13 +107,9 @@ function contentDisposition(type, filename) {
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-function isFreeMode(req) {
-  const given = req.headers["x-free-token"];
-  if (!FREE_MODE_TOKEN || typeof given !== "string" || !given) return false;
-  const a = crypto.createHash("sha256").update(given).digest();
-  const b = crypto.createHash("sha256").update(FREE_MODE_TOKEN).digest();
-  return crypto.timingSafeEqual(a, b);
-}
+const isFreeMode = guard.isOwner;
+
+class Forbidden extends Error {}
 
 const isPrivateValue = (p) => p === true || p === 1 || p === "1" || p === "true";
 
@@ -191,7 +190,9 @@ const nextcloudStorage = {
   _handleFile(req, file, cb) {
     fixName(file);
     const name = cleanName(file.originalname);
-    const sub = isPrivateValue((req.body || {}).private) ? "Privé" : "Public";
+    const priv = isPrivateValue((req.body || {}).private);
+    if (priv && !guard.isOwner(req)) return cb(new Forbidden());
+    const sub = priv ? "Privé" : "Public";
     nc.uploadStream(file.stream, sub, name).then(
       (r) => cb(null, { filename: storageKey(name), size: r.size, remotePath: r.remotePath, ncName: r.name }),
       (err) => cb(err)
@@ -217,6 +218,7 @@ function uploadOptionalFile(req, res, next) {
   const upload = isFreeMode(req) ? uploadFree : uploadLimited;
   upload.single("file")(req, res, (err) => {
     if (!err) return next();
+    if (err instanceof Forbidden) return res.status(403).json({ error: "Clips privés : token requis" });
     if (err.code === "LIMIT_FILE_SIZE" || err.truncated) {
       return res.status(413).json({ error: `Fichier trop gros (${MAX_FILE_MB} Mo max hors mode libre)` });
     }
@@ -234,17 +236,26 @@ function uploadOptionalFile(req, res, next) {
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 
 app.post("/api/login", (req, res) => {
+  if (guard.login.blocked(req)) {
+    res.setHeader("Retry-After", String(guard.login.retryAfter()));
+    return res.status(429).json({ error: "Trop d'essais ratés, connexion bloquée pour un moment" });
+  }
   const { password } = req.body || {};
-  if (!passwordIsValid(password)) return res.status(401).json({ error: "Wrong password" });
+  if (!passwordIsValid(password)) {
+    guard.login.failed();
+    return res.status(401).json({ error: "Wrong password" });
+  }
   res.json({ token: createToken() });
 });
 
 // Upload limits for this client (free-mode token in the X-Free-Token header).
-app.get("/api/limits", requireAuth, (req, res) => {
+app.get("/api/limits", requireAuth, guard.guestRequests, (req, res) => {
   const free = isFreeMode(req);
   res.json({
     maxBytes: free ? null : MAX_FILE_MB * 1024 * 1024,
     freeMode: free,
+    owner: free,
+    guest: free ? null : guard.guestStatus(),
     freeModeAvailable: !!FREE_MODE_TOKEN,
     tokenRejected: !free && !!req.headers["x-free-token"],
     storage: nc ? "nextcloud" : "local",
@@ -253,21 +264,32 @@ app.get("/api/limits", requireAuth, (req, res) => {
 });
 
 // List clips, optionally filtered by access=public|private.
-app.get("/api/clips", requireAuth, (req, res) => {
+// Private clips are only listed for the owner token.
+app.get("/api/clips", requireAuth, guard.guestRequests, (req, res) => {
   const { access } = req.query;
+  const owner = guard.isOwner(req);
+  if (access === "private" && !owner) return res.status(403).json({ error: "Clips privés : token requis" });
   let rows;
   if (access === "private") rows = q.listByPrivate.all(1);
-  else if (access === "public") rows = q.listByPrivate.all(0);
+  else if (access === "public" || !owner) rows = q.listByPrivate.all(0);
   else rows = q.listAll.all();
   res.json(rows.map(rowToClip));
 });
 
 // Create a clip: JSON {content, private} or multipart (content, private, then file).
-app.post("/api/clips", requireAuth, uploadOptionalFile, async (req, res) => {
+app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, uploadOptionalFile, async (req, res) => {
   const body = req.body || {};
   const content = typeof body.content === "string" ? body.content : "";
   const isPrivate = isPrivateValue(body.private) ? 1 : 0;
   const file = req.file || null;
+
+  if (isPrivate && !guard.isOwner(req)) {
+    // "private" sent after the file: drop what was uploaded.
+    if (file && file.remotePath) nc.remove(file.remotePath).catch(() => {});
+    else if (file && file.path) fs.rm(file.path, () => {});
+    return res.status(403).json({ error: "Clips privés : token requis" });
+  }
+  req.guestBytes = file ? file.size || 0 : Buffer.byteLength(content);
 
   if (!content.trim() && !file) {
     return res.status(400).json({ error: "Un clip doit contenir un texte ou un fichier" });
@@ -296,17 +318,17 @@ app.post("/api/clips", requireAuth, uploadOptionalFile, async (req, res) => {
   );
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
 
-  io.emit("update");
+  notify(isPrivate);
   res.status(201).json(clip);
 });
 
 // Delete a clip (and its file, if any: Nextcloud keeps it in its trash bin).
-app.delete("/api/clips/:id", requireAuth, async (req, res) => {
+app.delete("/api/clips/:id", requireAuth, guard.guestRequests, guard.guestDelete, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: "Bad id" });
 
   const row = q.getById.get(id);
-  if (!row) return res.status(404).json({ error: "Not found" });
+  if (!row || (row.private && !guard.isOwner(req))) return res.status(404).json({ error: "Not found" });
 
   if (row.storage === "nextcloud" && row.remote_path && nc) {
     try {
@@ -320,7 +342,7 @@ app.delete("/api/clips/:id", requireAuth, async (req, res) => {
   }
   q.remove.run(id);
 
-  io.emit("update");
+  notify(row.private);
   res.json({ id });
 });
 
@@ -384,11 +406,18 @@ app.get("/api/files/:name", async (req, res) => {
 // ---------------------------------------------------------------------------
 // Socket.IO — authenticated live-update channel
 // ---------------------------------------------------------------------------
+// Changes to private clips are only announced to owner sockets.
 io.use((socket, next) => {
-  const token = socket.handshake.auth && socket.handshake.auth.token;
-  if (token && verifyToken(token)) return next();
-  next(new Error("Unauthorized"));
+  const auth = socket.handshake.auth || {};
+  if (!auth.token || !verifyToken(auth.token)) return next(new Error("Unauthorized"));
+  if (guard.tokenIsOwner(auth.freeToken)) socket.join("owner");
+  return next();
 });
+
+function notify(isPrivate) {
+  if (isPrivate) io.to("owner").emit("update");
+  else io.emit("update");
+}
 
 server.listen(PORT, HOST, () => {
   console.log(

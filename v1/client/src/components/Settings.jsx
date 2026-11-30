@@ -59,9 +59,10 @@ export default function Settings({ open, onClose, limits, onLimits }) {
 
   const limitText = limits
     ? limits.freeMode
-      ? "Aucune limite (mode libre actif)"
+      ? "Aucune limite (token actif)"
       : `${formatSize(limits.maxBytes)} par fichier`
     : "…";
+  const g = limits?.guest;
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: 4 } }}>
@@ -76,18 +77,24 @@ export default function Settings({ open, onClose, limits, onLimits }) {
               {limits?.freeMode && <AllInclusiveRoundedIcon fontSize="small" color="primary" />}
               <Typography fontWeight={600}>{limitText}</Typography>
             </Stack>
+            {g && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                Sans token, pour tout le monde sur 24 h : {g.clipsToday} / {g.clipsPerDay} clips
+                ({g.clipsPerMin} par minute max), {formatSize(g.bytesToday)} / {formatSize(g.bytesPerDay)} envoyés.
+              </Typography>
+            )}
           </Box>
 
           <Box>
             <Typography variant="overline" color="text.secondary">
-              Mode libre
+              Token
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Avec le token du mode libre, ce navigateur peut envoyer des fichiers sans limite de taille.
-              Il reste enregistré sur cet appareil seulement.
+              Avec le token, ce navigateur voit les clips privés et envoie des fichiers sans limite de
+              taille ni quota. Il reste enregistré sur cet appareil seulement.
             </Typography>
             <TextField
-              label="Token du mode libre"
+              label="Token"
               value={token}
               onChange={(e) => {
                 setToken(e.target.value);
@@ -113,7 +120,7 @@ export default function Settings({ open, onClose, limits, onLimits }) {
             />
             {limits && !limits.freeModeAvailable && (
               <Alert severity="info" variant="outlined">
-                Le mode libre n'est pas configuré sur le serveur.
+                Aucun token n'est configuré sur le serveur.
               </Alert>
             )}
           </Box>
