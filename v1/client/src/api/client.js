@@ -72,8 +72,13 @@ function rememberDeleteKey(clip) {
 const http = axios.create({ baseURL: `${API_BASE}/api` });
 
 http.interceptors.request.use((config) => {
-  const free = getFreeToken();
-  if (free) config.headers["X-Free-Token"] = free;
+  // The saved token may be the owner's or a personal one: send it in both
+  // headers and let the server tell which it is.
+  const token = getFreeToken();
+  if (token) {
+    config.headers["X-Free-Token"] = token;
+    config.headers["X-Access-Token"] = token;
+  }
   return config;
 });
 
@@ -84,6 +89,27 @@ export async function getLimits() {
 
 export async function resetGuestQuota() {
   const { data } = await http.post("/guest-quota/reset");
+  return data;
+}
+
+// Owner only: personal tokens.
+export async function listAccessTokens() {
+  const { data } = await http.get("/access-tokens");
+  return data;
+}
+
+export async function createAccessToken(label) {
+  const { data } = await http.post("/access-tokens", { label });
+  return data;
+}
+
+export async function revokeAccessToken(id) {
+  await http.delete(`/access-tokens/${id}`);
+}
+
+// Owner only: lift the per-minute cap of personal tokens for N minutes (0 = restore it).
+export async function setMembersUnlock(minutes) {
+  const { data } = await http.post("/members-unlock", { minutes });
   return data;
 }
 

@@ -3,10 +3,12 @@
 // Limits are counted per client IP (req.ip: nginx on 127.0.0.1 passes the
 // real address in X-Forwarded-For, "trust proxy" is set to loopback), plus a
 // few global ceilings so that many IPs together still cannot fill the disk.
-// The owner (valid token in X-Free-Token) is never limited, so an attack can
-// exhaust the guests' quota but never lock the owner out.
+// The owner (valid token in X-Free-Token) is never limited, and neither is a
+// member holding a personal token (members.js), so an attack can exhaust the
+// guests' quota but never lock the owner or a member out.
 const crypto = require("crypto");
 const { db } = require("./db");
+const members = require("./members");
 
 const num = (name, def) => {
   const v = Number(process.env[name]);
@@ -16,6 +18,7 @@ const num = (name, def) => {
 const LIMITS = {
   // per IP
   clipsPerMin: num("GUEST_CLIPS_PER_MIN", 3),
+  memberClipsPerDay: num("MEMBER_CLIPS_PER_DAY", 10), // per personal token
   clipsPerDay: num("GUEST_CLIPS_PER_DAY", 3), // text clips
   filesPerDay: num("GUEST_FILES_PER_DAY", 3), // clips with a file
   parallelUploads: num("GUEST_PARALLEL_UPLOADS", 2),
@@ -36,6 +39,8 @@ function tokenIsOwner(given) {
   return crypto.timingSafeEqual(a, b);
 }
 const isOwner = (req) => tokenIsOwner(req.headers["x-free-token"]);
+/** Owner or holder of a personal token: neither is subject to the guest quotas. */
+const isUnlimited = (req) => isOwner(req) || !!members.memberOf(req);
 
 /** Client address; IPv6 clients are grouped by /64 (one subscriber's prefix). */
 function clientKey(req) {
@@ -162,7 +167,7 @@ const mb = (bytes) => Math.round(bytes / 1048576);
 
 /** All guest API calls (signed file links are not counted). */
 function guestRequests(req, res, next) {
-  if (isOwner(req)) return next();
+  if (isUnlimited(req)) return next();
   const ip = clientKey(req);
   if (requests.count(ip) >= LIMITS.requestsPerMin) {
     warn("requests per minute", ip);
@@ -175,6 +180,19 @@ function guestRequests(req, res, next) {
 /** Before creating a clip: per-minute, per-day, volume and parallel uploads. */
 function guestClipQuota(req, res, next) {
   if (isOwner(req)) return next();
+  const member = members.memberOf(req);
+  if (member) {
+    // A personal token has its own daily cap instead of the guests' quotas.
+    if (!memberUnlocked() && members.clipsToday(member) >= LIMITS.memberClipsPerDay) {
+      warn("member clips per day", member.label);
+      return tooMany(
+        res,
+        `Limite atteinte : ${LIMITS.memberClipsPerDay} clips par jour avec ce jeton, remise à zéro à minuit`,
+        untilMidnight()
+      );
+    }
+    return next();
+  }
   const ip = clientKey(req);
   const u = usage(ip);
   if (u.clipsLastMinute >= LIMITS.clipsPerMin) {
@@ -243,7 +261,7 @@ function guestClipQuota(req, res, next) {
 }
 
 function guestDelete(req, res, next) {
-  if (isOwner(req)) return next();
+  if (isUnlimited(req)) return next();
   const ip = clientKey(req);
   if (deletes.count(ip) >= LIMITS.deletesPerMin) {
     warn("deletes per minute", ip);
@@ -251,6 +269,15 @@ function guestDelete(req, res, next) {
   }
   deletes.hit(ip);
   return next();
+}
+
+// Owner action: lift the per-minute cap of personal tokens for a while (0 = back
+// to the cap now). Kept in memory: a restart puts the cap back.
+let memberUnlockedUntil = 0;
+const memberUnlocked = () => Date.now() < memberUnlockedUntil;
+function setMemberUnlock(minutes) {
+  memberUnlockedUntil = minutes > 0 ? Date.now() + minutes * 60 * 1000 : 0;
+  return memberUnlockedUntil;
 }
 
 /** Owner action: forget today's guest usage (every IP). */
@@ -280,10 +307,13 @@ module.exports = {
   OWNER_TOKEN,
   LIMITS,
   isOwner,
+  isUnlimited,
   tokenIsOwner,
   guestRequests,
   guestClipQuota,
   guestDelete,
   guestStatus,
   resetToday,
+  setMemberUnlock,
+  memberUnlockedUntil: () => (memberUnlocked() ? memberUnlockedUntil : 0),
 };

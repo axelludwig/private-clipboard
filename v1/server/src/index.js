@@ -15,6 +15,7 @@ const { db, FILES_DIR } = require("./db");
 const { createNextcloud } = require("./nextcloud");
 const { signFile, verifyFileSig, newDeleteKey, deleteKeyMatches } = require("./auth");
 const guard = require("./guard");
+const members = require("./members");
 
 const PORT = Number(process.env.PORT) || 8000;
 const HOST = process.env.HOST || "0.0.0.0";
@@ -243,13 +244,19 @@ app.get("/api/health", (req, res) => res.json({ ok: true }));
 // Upload limits for this client (free-mode token in the X-Free-Token header).
 app.get("/api/limits", guard.guestRequests, (req, res) => {
   const free = isFreeMode(req);
+  const member = free ? null : members.memberOf(req);
   res.json({
     maxBytes: free ? null : MAX_FILE_MB * 1024 * 1024,
     freeMode: free,
     owner: free,
+    member: !!member,
+    memberLabel: member ? member.label : null,
+    memberCap: guard.LIMITS.memberClipsPerDay,
+    memberClipsToday: members.clipsToday(member),
+    membersUnlockedUntil: guard.memberUnlockedUntil(),
     guest: guard.guestStatus(req),
     freeModeAvailable: !!FREE_MODE_TOKEN,
-    tokenRejected: !free && !!req.headers["x-free-token"],
+    tokenRejected: !free && !member && !!(req.headers["x-free-token"] || req.headers["x-access-token"]),
     storage: nc ? "nextcloud" : "local",
     nextcloudUrl: nc ? nc.rootWebUrl : null,
   });
@@ -260,6 +267,36 @@ app.post("/api/guest-quota/reset", (req, res) => {
   if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
   guard.resetToday();
   res.json(guard.guestStatus(req));
+});
+
+// Owner only: lift the per-minute cap of personal tokens for N minutes (0 = restore it).
+app.post("/api/members-unlock", (req, res) => {
+  if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
+  const minutes = Number((req.body || {}).minutes);
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes > 24 * 60) {
+    return res.status(400).json({ error: "Durée entre 0 et 1440 minutes" });
+  }
+  res.json({ membersUnlockedUntil: guard.setMemberUnlock(minutes) });
+});
+
+// Owner only: personal tokens (members.js). The token itself is returned once, on creation.
+app.get("/api/access-tokens", (req, res) => {
+  if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
+  res.json(members.listMembers());
+});
+
+app.post("/api/access-tokens", (req, res) => {
+  if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
+  const label = typeof (req.body || {}).label === "string" ? req.body.label.trim().slice(0, 60) : "";
+  if (!label) return res.status(400).json({ error: "Donne un nom à ce jeton" });
+  res.status(201).json(members.createMember(label));
+});
+
+app.delete("/api/access-tokens/:id", (req, res) => {
+  if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || !members.revokeMember(id)) return res.status(404).json({ error: "Jeton introuvable ou déjà révoqué" });
+  res.json({ ok: true });
 });
 
 // List clips, optionally filtered by access=public|private.
@@ -326,6 +363,7 @@ app.post("/api/clips", guard.guestRequests, guard.guestClipQuota, uploadOptional
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
   if (del) clip.deleteKey = del.key;
   req.guestCreated = true;
+  members.countClip(members.memberOf(req));
 
   notify(isPrivate);
   res.status(201).json(clip);

@@ -19,22 +19,89 @@ import VisibilityOffRoundedIcon from "@mui/icons-material/VisibilityOffRounded";
 import AllInclusiveRoundedIcon from "@mui/icons-material/AllInclusiveRounded";
 import CloudRoundedIcon from "@mui/icons-material/CloudRounded";
 
-import { getFreeToken, setFreeToken, getLimits, resetGuestQuota } from "../api/client.js";
+import {
+  getFreeToken,
+  setFreeToken,
+  getLimits,
+  resetGuestQuota,
+  listAccessTokens,
+  createAccessToken,
+  revokeAccessToken,
+  setMembersUnlock,
+} from "../api/client.js";
 import { formatSize } from "../utils.jsx";
+
+const formatDay = (t) => (t ? new Date(t).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "jamais");
 
 export default function Settings({ open, onClose, limits, onLimits }) {
   const [token, setToken] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rejected, setRejected] = useState(false);
+  // Owner only: personal tokens.
+  const [tokens, setTokens] = useState(null);
+  const [newLabel, setNewLabel] = useState("");
+  const [created, setCreated] = useState(null);
+  const [tokenError, setTokenError] = useState("");
+
+  const loadTokens = async () => {
+    try {
+      setTokens(await listAccessTokens());
+    } catch {
+      setTokenError("Liste des jetons indisponible");
+    }
+  };
 
   useEffect(() => {
     if (open) {
       setToken(getFreeToken());
       setRejected(false);
       setShow(false);
+      setCreated(null);
+      setTokenError("");
+      if (limits?.owner) loadTokens();
     }
   }, [open]);
+
+  const createToken = async () => {
+    setBusy(true);
+    setTokenError("");
+    try {
+      const t = await createAccessToken(newLabel.trim());
+      setCreated(t);
+      setNewLabel("");
+      await loadTokens();
+    } catch (err) {
+      setTokenError(err.response?.data?.error || "Création impossible");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlock = async (minutes) => {
+    setBusy(true);
+    try {
+      const r = await setMembersUnlock(minutes);
+      onLimits({ ...limits, membersUnlockedUntil: r.membersUnlockedUntil });
+    } catch {
+      setTokenError("Réglage impossible");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async (t) => {
+    if (!window.confirm(`Révoquer le jeton « ${t.label} » ? La personne perdra ses droits immédiatement.`)) return;
+    setBusy(true);
+    try {
+      await revokeAccessToken(t.id);
+      await loadTokens();
+    } catch {
+      setTokenError("Révocation impossible");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async (value) => {
     setBusy(true);
@@ -42,7 +109,7 @@ export default function Settings({ open, onClose, limits, onLimits }) {
     setFreeToken(value.trim());
     try {
       const l = await getLimits();
-      if (value.trim() && !l.freeMode) {
+      if (value.trim() && !l.freeMode && !l.member) {
         setFreeToken(previous); // keep the last working token
         setRejected(true);
         return;
@@ -89,7 +156,25 @@ export default function Settings({ open, onClose, limits, onLimits }) {
             </Stack>
           </Box>
 
-          {g && (
+          {limits?.member && (
+            <Box>
+              <Typography variant="overline" color="text.secondary">
+                Jeton personnel
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Ce jeton ({limits.memberLabel}) n'a pas de quota journalier ni de volume : tu peux ajouter des clips
+                et fichiers sans les limites des visiteurs sans token.{" "}
+                {limits.membersUnlockedUntil
+                  ? "La limite par minute est levée pour l'instant."
+                  : `Il est limité à ${limits.memberCap} clips par jour (${limits.memberClipsToday} envoyé${
+                      limits.memberClipsToday > 1 ? "s" : ""
+                    } aujourd'hui).`}
+                La taille par fichier reste la même.
+              </Typography>
+            </Box>
+          )}
+
+          {g && !limits.member && (
             <Box>
               <Typography variant="overline" color="text.secondary">
                 Quota sans token
@@ -119,13 +204,105 @@ export default function Settings({ open, onClose, limits, onLimits }) {
             </Box>
           )}
 
+          {limits?.owner && (
+            <Box>
+              <Typography variant="overline" color="text.secondary">
+                Jetons personnels
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Donne un jeton à une personne : elle n'a pas de quota d'envoi. Tu peux le révoquer à tout moment.
+              </Typography>
+
+              {tokens?.length > 0 && (
+                <Stack spacing={1} sx={{ mb: 1.5 }}>
+                  {tokens.map((t) => (
+                    <Stack key={t.id} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+                      <Box sx={{ minWidth: 0, opacity: t.revokedAt ? 0.5 : 1 }}>
+                        <Typography variant="body2" fontWeight={600} noWrap>
+                          {t.label} {t.revokedAt && "(révoqué)"}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Créé {formatDay(t.created)} · dernier usage {formatDay(t.lastUsed)} · {t.clips} clip
+                          {t.clips > 1 ? "s" : ""}
+                        </Typography>
+                      </Box>
+                      {!t.revokedAt && (
+                        <Button size="small" color="error" onClick={() => revoke(t)} disabled={busy} sx={{ flexShrink: 0 }}>
+                          Révoquer
+                        </Button>
+                      )}
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
+              {tokens?.length === 0 && (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                  Aucun jeton créé.
+                </Typography>
+              )}
+
+              {created && (
+                <Alert severity="success" sx={{ mb: 1.5, wordBreak: "break-all" }}>
+                  Jeton « {created.label} » : <b>{created.token}</b>
+                  <br />
+                  Copie-le maintenant, il ne sera plus affiché.
+                </Alert>
+              )}
+
+              <Box sx={{ mb: 1.5 }}>
+                {limits.membersUnlockedUntil ? (
+                  <Alert severity="warning" sx={{ mb: 1 }}>
+                    Limite des jetons levée jusqu'à {formatDay(limits.membersUnlockedUntil)}
+                  </Alert>
+                ) : (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                    Limite des jetons : {limits.memberCap} clips par jour.
+                  </Typography>
+                )}
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {limits.membersUnlockedUntil ? (
+                    <Button size="small" variant="outlined" onClick={() => unlock(0)} disabled={busy}>
+                      Remettre la limite
+                    </Button>
+                  ) : (
+                    [30, 60, 240].map((m) => (
+                      <Button key={m} size="small" variant="outlined" onClick={() => unlock(m)} disabled={busy}>
+                        Sans limite {m < 60 ? `${m} min` : `${m / 60} h`}
+                      </Button>
+                    ))
+                  )}
+                </Stack>
+              </Box>
+
+              <Stack direction="row" spacing={1}>
+                <TextField
+                  size="small"
+                  placeholder="Nom (ex. Marie)"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && newLabel.trim() && createToken()}
+                  fullWidth
+                />
+                <Button variant="outlined" onClick={createToken} disabled={busy || !newLabel.trim()} sx={{ flexShrink: 0 }}>
+                  Créer
+                </Button>
+              </Stack>
+              {tokenError && (
+                <Typography variant="caption" color="error" sx={{ display: "block", mt: 1 }}>
+                  {tokenError}
+                </Typography>
+              )}
+            </Box>
+          )}
+
           <Box>
             <Typography variant="overline" color="text.secondary">
               Token
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Avec le token, ce navigateur voit les clips privés et envoie des fichiers sans limite de
-              taille ni quota. Il reste enregistré sur cet appareil seulement.
+              Avec un jeton (le tien ou un jeton personnel), ce navigateur envoie des clips sans quota de visiteur.
+              Le jeton propriétaire voit en plus les clips privés et envoie des fichiers sans limite de taille.
+              Il reste enregistré sur cet appareil seulement.
             </Typography>
             <TextField
               label="Token"
