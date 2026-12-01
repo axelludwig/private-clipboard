@@ -364,7 +364,8 @@ function setFileHeaders(res, row, name, download) {
   res.setHeader("Accept-Ranges", "bytes");
   if (inlineType !== "application/pdf") {
     // The PDF viewer needs to run; anything else must never execute.
-    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    // 'self' so a media document can load its own URL (direct links to videos/images).
+    res.setHeader("Content-Security-Policy", "default-src 'self'; sandbox");
   }
   res.setHeader("Content-Type", asDownload ? "application/octet-stream" : inlineType);
   res.setHeader(
