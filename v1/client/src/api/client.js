@@ -93,14 +93,15 @@ export async function getClips(access) {
 }
 
 /** Create a clip with optional file. onProgress receives 0-100 during upload. */
-export async function createClip({ content, isPrivate, file, width, height }, onProgress) {
+export async function createClip({ content, isPrivate, file, width, height, batch }, onProgress) {
   if (!file) {
-    const { data } = await http.post("/clips", { content, private: isPrivate });
+    const { data } = await http.post("/clips", { content, private: isPrivate, batch });
     return rememberDeleteKey(data);
   }
   const form = new FormData();
   form.append("content", content || "");
   form.append("private", isPrivate ? "1" : "0");
+  if (batch) form.append("batch", batch);
   if (width > 0 && height > 0) {
     form.append("width", String(width));
     form.append("height", String(height));

@@ -3,7 +3,34 @@ import { alpha } from "@mui/material/styles";
 import ContentPasteGoRoundedIcon from "@mui/icons-material/ContentPasteGoRounded";
 import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 
-import Clip from "./Clip.jsx";
+import Clip, { ClipCarousel } from "./Clip.jsx";
+
+// Group the clips of one multi-file send. A batch becomes a carousel when it
+// contains at least two images; every other clip keeps its current card.
+function buildItems(clips) {
+  const byBatch = new Map();
+  for (const clip of clips) {
+    if (!clip.batch) continue;
+    if (!byBatch.has(clip.batch)) byBatch.set(clip.batch, []);
+    byBatch.get(clip.batch).push(clip);
+  }
+
+  const items = [];
+  const inCarousel = new Set();
+  for (const clip of clips) {
+    if (inCarousel.has(clip.id)) continue;
+    const group = clip.batch ? byBatch.get(clip.batch) || [] : [];
+    const images = group.filter((c) => c.file?.kind === "image");
+    if (clip.file?.kind === "image" && images.length >= 2) {
+      images.forEach((c) => inCarousel.add(c.id));
+      images.sort((a, b) => a.id - b.id); // send order (ids are sequential)
+      items.push({ type: "carousel", clips: images });
+    } else {
+      items.push({ type: "clip", clip });
+    }
+  }
+  return items;
+}
 
 export default function Clips({ clips, searching, onDelete, canDelete }) {
   if (clips === null) {
@@ -44,11 +71,22 @@ export default function Clips({ clips, searching, onDelete, canDelete }) {
     );
   }
 
+  const items = buildItems(clips);
+
   return (
     <Stack spacing={1.5}>
-      {clips.map((clip) => (
-        <Clip key={clip.id} clip={clip} onDelete={canDelete(clip) ? onDelete : null} />
-      ))}
+      {items.map((item) =>
+        item.type === "carousel" ? (
+          <ClipCarousel
+            key={`carousel-${item.clips[0].batch}`}
+            clips={item.clips}
+            onDelete={onDelete}
+            canDelete={canDelete}
+          />
+        ) : (
+          <Clip key={item.clip.id} clip={item.clip} onDelete={canDelete(item.clip) ? onDelete : null} />
+        )
+      )}
     </Stack>
   );
 }

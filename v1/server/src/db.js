@@ -34,5 +34,7 @@ if (!columns.includes("width")) db.exec("ALTER TABLE clips ADD COLUMN width INTE
 if (!columns.includes("height")) db.exec("ALTER TABLE clips ADD COLUMN height INTEGER");
 // SHA-256 of the delete key handed to the guest who created the clip (NULL: owner only).
 if (!columns.includes("delete_hash")) db.exec("ALTER TABLE clips ADD COLUMN delete_hash TEXT");
+// Batch id shared by the clips created in one multi-file send (NULL for older clips).
+if (!columns.includes("batch")) db.exec("ALTER TABLE clips ADD COLUMN batch TEXT");
 
 module.exports = { db, DATA_DIR, FILES_DIR };

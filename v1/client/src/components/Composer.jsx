@@ -70,6 +70,14 @@ function readMediaSize(file) {
 
 let nextId = 1;
 
+// One batch id per submit: every clip created by the same "Envoi" (multi-select,
+// drag & drop or a single Ctrl+V paste) shares it, so the list can group them.
+function newBatchId() {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  return `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function AttachmentRow({ item, onRemove, disabled }) {
   const { file, preview, status, progress, error } = item;
   return (
@@ -267,10 +275,11 @@ export default function Composer({ isPrivate, limits, onCreated }) {
       return;
     }
     setBusy(true);
+    const batch = newBatchId();
     try {
       if (!queue.length) {
         try {
-          await createClip({ content, isPrivate });
+          await createClip({ content, isPrivate, batch });
           setContent("");
           enqueueSnackbar("Clip ajouté", { variant: "success" });
         } catch (err) {
@@ -289,7 +298,7 @@ export default function Composer({ isPrivate, limits, onCreated }) {
         update(it.id, { status: "uploading", progress: 0, error: null });
         try {
           const size = await readMediaSize(it.file);
-          await createClip({ content: text, isPrivate, file: it.file, ...size }, (p) =>
+          await createClip({ content: text, isPrivate, file: it.file, ...size, batch }, (p) =>
             update(it.id, { progress: p })
           );
           update(it.id, { status: "done", progress: 100 });

@@ -116,15 +116,15 @@ const mediaDim = (v) => {
 // ---------------------------------------------------------------------------
 // Prepared statements
 // ---------------------------------------------------------------------------
-const COLS = "id, content, imagesrc, filename, size, time, private, storage, remote_path, width, height, delete_hash";
+const COLS = "id, content, imagesrc, filename, size, time, private, storage, remote_path, width, height, delete_hash, batch";
 const q = {
   listAll: db.prepare(`SELECT ${COLS} FROM clips ORDER BY time DESC`),
   listByPrivate: db.prepare(`SELECT ${COLS} FROM clips WHERE private = ? ORDER BY time DESC`),
   getById: db.prepare(`SELECT ${COLS} FROM clips WHERE id = ?`),
   getByStored: db.prepare(`SELECT ${COLS} FROM clips WHERE imagesrc = ?`),
   insert: db.prepare(
-    `INSERT INTO clips (content, imagesrc, filename, size, time, private, storage, remote_path, width, height, delete_hash)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO clips (content, imagesrc, filename, size, time, private, storage, remote_path, width, height, delete_hash, batch)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ),
   remove: db.prepare("DELETE FROM clips WHERE id = ?"),
 };
@@ -164,6 +164,7 @@ function rowToClip(row) {
     time: row.time,
     private: !!row.private,
     file: fileInfo(row),
+    batch: row.batch || null,
   };
 }
 
@@ -279,6 +280,7 @@ app.post("/api/clips", guard.guestRequests, guard.guestClipQuota, uploadOptional
   const body = req.body || {};
   const content = typeof body.content === "string" ? body.content : "";
   const isPrivate = isPrivateValue(body.private) ? 1 : 0;
+  const batch = typeof body.batch === "string" && body.batch.trim() ? body.batch.trim().slice(0, 64) : null;
   const file = req.file || null;
 
   if (isPrivate && !guard.isOwner(req)) {
@@ -318,7 +320,8 @@ app.post("/api/clips", guard.guestRequests, guard.guestClipQuota, uploadOptional
     file && file.remotePath ? file.remotePath : null,
     file ? mediaDim(body.width) : null,
     file ? mediaDim(body.height) : null,
-    del ? del.hash : null
+    del ? del.hash : null,
+    batch
   );
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
   if (del) clip.deleteKey = del.key;
@@ -362,7 +365,7 @@ function setFileHeaders(res, row, name, download) {
   res.setHeader("Cache-Control", "private, max-age=3600");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Accept-Ranges", "bytes");
-  // Signed link, no cookies: any origin may load it (sandboxed pages send origin null).
+  // Signed link, no cookies: any origin may load it (sandboxed pages send origin "null").
   res.setHeader("Access-Control-Allow-Origin", "*");
   if (inlineType !== "application/pdf") {
     // The PDF viewer needs to run; anything else must never execute.

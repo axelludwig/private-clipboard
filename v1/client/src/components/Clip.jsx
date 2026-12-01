@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button, Skeleton } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
@@ -8,6 +8,8 @@ import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import DeleteForeverRoundedIcon from "@mui/icons-material/DeleteForeverRounded";
 import CloudRoundedIcon from "@mui/icons-material/CloudRounded";
+import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useSnackbar } from "notistack";
 
 import { fileUrl, fetchFileBlob } from "../api/client.js";
@@ -29,6 +31,16 @@ function Action({ title, children, ...props }) {
 
 const MAX_IMAGE_HEIGHT = 380;
 const MAX_VIDEO_HEIGHT = 440;
+
+const paperSx = {
+  p: { xs: 1.75, sm: 2 },
+  transition: "border-color .15s",
+  "&:hover": { borderColor: (t) => alpha(t.palette.primary.main, 0.35) },
+  "@media (hover: hover)": {
+    "& .clip-actions": { opacity: 0.55, transition: "opacity .15s" },
+    "&:hover .clip-actions, &:focus-within .clip-actions": { opacity: 1 },
+  },
+};
 
 // Image or video that reserves its final size up-front (width/height measured
 // at upload) so the list does not jump, with a skeleton until it has loaded.
@@ -109,12 +121,23 @@ function Media({ file, spaced, onCopyImage }) {
   );
 }
 
-export default function Clip({ clip, onDelete }) {
+function useCopyImage() {
+  const { enqueueSnackbar } = useSnackbar();
+  return async (url) => {
+    try {
+      await copyImageBlob(await fetchFileBlob(url));
+      enqueueSnackbar("Image copiée", { variant: "success" });
+    } catch {
+      enqueueSnackbar("Impossible de copier l'image", { variant: "error" });
+    }
+  };
+}
+
+function ClipHeader({ clip, onDelete }) {
   const { enqueueSnackbar } = useSnackbar();
   const { id, content, file, time } = clip;
   const [copied, setCopied] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (!copied) return undefined;
@@ -128,8 +151,6 @@ export default function Clip({ clip, onDelete }) {
     return () => clearTimeout(t);
   }, [confirm]);
 
-  const isLong = content.length > LONG_CHARS || content.split("\n").length > LONG_LINES;
-
   const copyText = async () => {
     try {
       await navigator.clipboard.writeText(content);
@@ -139,81 +160,54 @@ export default function Clip({ clip, onDelete }) {
     }
   };
 
-  // Click on the text copies it, unless the user is selecting part of it.
-  const onTextClick = () => {
-    if (window.getSelection()?.toString()) return;
-    copyText();
-  };
-
-  const copyImage = async () => {
-    try {
-      await copyImageBlob(await fetchFileBlob(file.url));
-      enqueueSnackbar("Image copiée", { variant: "success" });
-    } catch {
-      enqueueSnackbar("Impossible de copier l'image", { variant: "error" });
-    }
-  };
-
   const canOpen = file && ["image", "video", "pdf"].includes(file.kind);
-  const isCard = file && (file.kind === "pdf" || file.kind === "file");
 
   return (
-    <Paper
-      sx={{
-        p: { xs: 1.75, sm: 2 },
-        transition: "border-color .15s",
-        "&:hover": { borderColor: (t) => alpha(t.palette.primary.main, 0.35) },
-        "@media (hover: hover)": {
-          "& .clip-actions": { opacity: 0.55, transition: "opacity .15s" },
-          "&:hover .clip-actions, &:focus-within .clip-actions": { opacity: 1 },
-        },
-      }}
-    >
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1, minHeight: 30 }}>
-        <Tooltip title={dayjs(time).format("dddd D MMMM YYYY à HH:mm")} placement="top-start">
-          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
-            {dayjs(time).fromNow()}
-          </Typography>
-        </Tooltip>
-        <Box sx={{ flexGrow: 1 }} />
-        <Stack direction="row" spacing={0.25} className="clip-actions">
-          {content && (
-            <Action title={copied ? "Copié" : "Copier le texte"} onClick={copyText}>
-              {copied ? (
-                <CheckRoundedIcon fontSize="small" color="success" />
-              ) : (
-                <ContentCopyRoundedIcon fontSize="small" />
-              )}
-            </Action>
-          )}
-          {canOpen && (
-            <Action
-              title="Ouvrir"
-              component="a"
-              href={fileUrl(file.url)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <OpenInNewRoundedIcon fontSize="small" />
-            </Action>
-          )}
-          {file?.nextcloud && (
-            <Action
-              title={`Voir dans Nextcloud (${file.nextcloud.path})`}
-              component="a"
-              href={file.nextcloud.folderUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <CloudRoundedIcon fontSize="small" />
-            </Action>
-          )}
-          {file && (
-            <Action title="Télécharger" component="a" href={fileUrl(file.downloadUrl)}>
-              <DownloadRoundedIcon fontSize="small" />
-            </Action>
-          )}
-          {onDelete && (
+    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1, minHeight: 30 }}>
+      <Tooltip title={dayjs(time).format("dddd D MMMM YYYY à HH:mm")} placement="top-start">
+        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+          {dayjs(time).fromNow()}
+        </Typography>
+      </Tooltip>
+      <Box sx={{ flexGrow: 1 }} />
+      <Stack direction="row" spacing={0.25} className="clip-actions">
+        {content && (
+          <Action title={copied ? "Copié" : "Copier le texte"} onClick={copyText}>
+            {copied ? (
+              <CheckRoundedIcon fontSize="small" color="success" />
+            ) : (
+              <ContentCopyRoundedIcon fontSize="small" />
+            )}
+          </Action>
+        )}
+        {canOpen && (
+          <Action
+            title="Ouvrir"
+            component="a"
+            href={fileUrl(file.url)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <OpenInNewRoundedIcon fontSize="small" />
+          </Action>
+        )}
+        {file?.nextcloud && (
+          <Action
+            title={`Voir dans Nextcloud (${file.nextcloud.path})`}
+            component="a"
+            href={file.nextcloud.folderUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <CloudRoundedIcon fontSize="small" />
+          </Action>
+        )}
+        {file && (
+          <Action title="Télécharger" component="a" href={fileUrl(file.downloadUrl)}>
+            <DownloadRoundedIcon fontSize="small" />
+          </Action>
+        )}
+        {onDelete && (
           <Action
             title={confirm ? "Cliquer encore pour supprimer" : "Supprimer"}
             onClick={() => (confirm ? onDelete(id) : setConfirm(true))}
@@ -225,43 +219,216 @@ export default function Clip({ clip, onDelete }) {
               <DeleteOutlineRoundedIcon fontSize="small" />
             )}
           </Action>
-          )}
-        </Stack>
+        )}
       </Stack>
+    </Stack>
+  );
+}
 
-      {content && (
-        <Box sx={{ position: "relative" }}>
-          <Box
-            onClick={onTextClick}
-            sx={{
-              cursor: "copy",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-              fontSize: 15,
-              lineHeight: 1.6,
-              px: 0.25,
-              ...(isLong && !expanded
-                ? {
-                    maxHeight: 240,
-                    overflow: "hidden",
-                    maskImage: "linear-gradient(to bottom, #000 65%, transparent)",
-                    WebkitMaskImage: "linear-gradient(to bottom, #000 65%, transparent)",
-                  }
-                : {}),
-            }}
-          >
-            {linkify(content)}
-          </Box>
-          {isLong && (
-            <Button size="small" onClick={() => setExpanded((v) => !v)} sx={{ mt: 0.5, ml: -0.75 }}>
-              {expanded ? "Réduire" : "Afficher tout"}
-            </Button>
-          )}
-        </Box>
+function ClipText({ content }) {
+  const { enqueueSnackbar } = useSnackbar();
+  const [expanded, setExpanded] = useState(false);
+
+  const isLong = content.length > LONG_CHARS || content.split("\n").length > LONG_LINES;
+
+  // Click on the text copies it, unless the user is selecting part of it.
+  const onTextClick = async () => {
+    if (window.getSelection()?.toString()) return;
+    try {
+      await navigator.clipboard.writeText(content);
+    } catch {
+      enqueueSnackbar("Copie impossible", { variant: "error" });
+    }
+  };
+
+  return (
+    <Box sx={{ position: "relative" }}>
+      <Box
+        onClick={onTextClick}
+        sx={{
+          cursor: "copy",
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-word",
+          fontSize: 15,
+          lineHeight: 1.6,
+          px: 0.25,
+          ...(isLong && !expanded
+            ? {
+                maxHeight: 240,
+                overflow: "hidden",
+                maskImage: "linear-gradient(to bottom, #000 65%, transparent)",
+                WebkitMaskImage: "linear-gradient(to bottom, #000 65%, transparent)",
+              }
+            : {}),
+        }}
+      >
+        {linkify(content)}
+      </Box>
+      {isLong && (
+        <Button size="small" onClick={() => setExpanded((v) => !v)} sx={{ mt: 0.5, ml: -0.75 }}>
+          {expanded ? "Réduire" : "Afficher tout"}
+        </Button>
       )}
+    </Box>
+  );
+}
+
+function CarouselButton({ side, onClick }) {
+  const Icon = side === "left" ? ChevronLeftRoundedIcon : ChevronRightRoundedIcon;
+  return (
+    <IconButton
+      onClick={onClick}
+      aria-label={side === "left" ? "Image précédente" : "Image suivante"}
+      sx={{
+        position: "absolute",
+        top: "50%",
+        transform: "translateY(-50%)",
+        [side]: 8,
+        zIndex: 2,
+        color: "text.primary",
+        bgcolor: (t) => alpha(t.palette.background.paper, 0.82),
+        border: 1,
+        borderColor: "divider",
+        backdropFilter: "blur(4px)",
+        "&:hover": { bgcolor: (t) => alpha(t.palette.background.paper, 0.95) },
+      }}
+    >
+      <Icon fontSize="small" />
+    </IconButton>
+  );
+}
+
+function CarouselIndicator({ index, count }) {
+  return (
+    <Box
+      sx={{
+        position: "absolute",
+        bottom: 8,
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 2,
+        display: "flex",
+        alignItems: "center",
+        gap: 1,
+        px: 1,
+        py: 0.5,
+        borderRadius: 999,
+        color: "text.primary",
+        bgcolor: (t) => alpha(t.palette.background.paper, 0.82),
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <Typography variant="caption" sx={{ fontWeight: 600, lineHeight: 1 }}>
+        {index + 1} / {count}
+      </Typography>
+      {count <= 10 && (
+        <Stack direction="row" spacing={0.5}>
+          {Array.from({ length: count }, (_, i) => (
+            <Box
+              key={i}
+              sx={{
+                width: i === index ? 14 : 6,
+                height: 6,
+                borderRadius: 999,
+                transition: "width .2s, background-color .2s",
+                bgcolor: i === index ? "primary.main" : (t) => alpha(t.palette.text.primary, 0.25),
+              }}
+            />
+          ))}
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+// A batch of image clips created together, shown as one carousel (the text sent
+// with the batch stays visible above it). The header/actions follow the slide.
+export function ClipCarousel({ clips, onDelete, canDelete }) {
+  const copyImage = useCopyImage();
+  const [index, setIndex] = useState(0);
+  const touch = useRef(null);
+
+  // Deleting a slide can shrink the batch; keep the index in range.
+  const safe = Math.min(index, clips.length - 1);
+  const current = clips[safe];
+  const firstContent = clips[0]?.content || "";
+
+  const prev = () => setIndex((i) => Math.max(0, Math.min(i, clips.length - 1) - 1));
+  const next = () => setIndex((i) => Math.min(clips.length - 1, Math.min(i, clips.length - 1) + 1));
+
+  const onKeyDown = (e) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      prev();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      next();
+    }
+  };
+
+  const onTouchStart = (e) => {
+    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+  const onTouchEnd = (e) => {
+    if (!touch.current) return;
+    const dx = e.changedTouches[0].clientX - touch.current.x;
+    const dy = e.changedTouches[0].clientY - touch.current.y;
+    touch.current = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) next();
+      else prev();
+    }
+  };
+
+  const del = canDelete && !canDelete(current) ? null : onDelete;
+
+  return (
+    <Paper sx={paperSx}>
+      <ClipHeader key={current.id} clip={current} onDelete={del} />
+      {firstContent && <ClipText content={firstContent} />}
+
+      <Box
+        tabIndex={0}
+        role="group"
+        aria-roledescription="carrousel"
+        aria-label={`${clips.length} images`}
+        onKeyDown={onKeyDown}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        sx={{
+          position: "relative",
+          mt: firstContent ? 1.5 : 0,
+          mx: "auto",
+          maxWidth: "100%",
+          overflow: "hidden",
+          outline: "none",
+          "&:focus-visible": { boxShadow: (t) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.4)}` },
+        }}
+      >
+        <Media file={current.file} spaced={false} onCopyImage={() => copyImage(current.file.url)} />
+
+        {safe > 0 && <CarouselButton side="left" onClick={prev} />}
+        {safe < clips.length - 1 && <CarouselButton side="right" onClick={next} />}
+        <CarouselIndicator index={safe} count={clips.length} />
+      </Box>
+    </Paper>
+  );
+}
+
+export default function Clip({ clip, onDelete }) {
+  const copyImage = useCopyImage();
+  const { content, file } = clip;
+
+  const isCard = file && (file.kind === "pdf" || file.kind === "file");
+
+  return (
+    <Paper sx={paperSx}>
+      <ClipHeader clip={clip} onDelete={onDelete} />
+
+      {content && <ClipText content={content} />}
 
       {(file?.kind === "image" || file?.kind === "video") && (
-        <Media file={file} spaced={!!content} onCopyImage={copyImage} />
+        <Media file={file} spaced={!!content} onCopyImage={() => copyImage(file.url)} />
       )}
 
       {isCard && (
