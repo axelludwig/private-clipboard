@@ -16,6 +16,8 @@ import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
 import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import AllInclusiveRoundedIcon from "@mui/icons-material/AllInclusiveRounded";
+import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 
 import { useColorMode } from "./context/ColorMode.jsx";
 import { getLimits } from "./api/client.js";
@@ -24,6 +26,46 @@ import Logo from "./components/Logo.jsx";
 import Settings from "./components/Settings.jsx";
 
 const TAB_KEY = "pc_tab";
+
+// Thin strip along one edge of the content: click to switch to the other view.
+// Only rendered for the owner. The chevron shows on hover (always on touch).
+function SwitchZone({ side, onClick }) {
+  const Icon = side === "right" ? ChevronRightRoundedIcon : ChevronLeftRoundedIcon;
+  const label = side === "right" ? "Voir les clips privés" : "Voir les clips publics";
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      sx={{
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        [side]: { xs: -16, sm: -28 },
+        width: { xs: 32, sm: 56 },
+        zIndex: 1,
+        display: "block",
+        p: 0,
+        border: 0,
+        bgcolor: "transparent",
+        cursor: "pointer",
+        color: "text.secondary",
+        "&:hover": { bgcolor: (t) => alpha(t.palette.text.primary, 0.04) },
+        "& .zone-chevron": { opacity: 0.45, transition: "opacity .15s" },
+        "&:hover .zone-chevron, &:focus-visible .zone-chevron": { opacity: 1 },
+        "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", borderRadius: 2 },
+      }}
+    >
+      {/* sticky: stays at the middle of the window while the page scrolls */}
+      <Icon
+        className="zone-chevron"
+        sx={{ display: "block", mx: "auto", fontSize: 32, position: "sticky", top: "calc(50vh - 16px)" }}
+      />
+    </Box>
+  );
+}
 
 export default function App() {
   const { mode, toggle } = useColorMode();
@@ -109,9 +151,18 @@ export default function App() {
         </Toolbar>
       </AppBar>
 
-      <Box sx={{ maxWidth: 780, mx: "auto", px: { xs: 2, sm: 3 }, py: { xs: 2.5, sm: 4 } }}>
+      <Box sx={{ position: "relative", maxWidth: 780, mx: "auto", px: { xs: 2, sm: 3 }, py: { xs: 2.5, sm: 4 } }}>
         {/* key: clean remount (and socket reconnect) when switching tabs or token */}
         {limits && <Frame key={`${shownTab}-${owner}`} access={shownTab} limits={limits} />}
+
+        {/* Owner only: edge zone to switch view. Public -> right edge (goes to private),
+            private -> left edge (goes back to public). */}
+        {owner && (
+          <SwitchZone
+            side={shownTab === "public" ? "right" : "left"}
+            onClick={() => changeTab(null, shownTab === "public" ? "private" : "public")}
+          />
+        )}
       </Box>
 
       <Settings
