@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button, Skeleton } from "@mui/material";
+import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button, Skeleton, Dialog } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
@@ -10,6 +10,7 @@ import DeleteForeverRoundedIcon from "@mui/icons-material/DeleteForeverRounded";
 import CloudRoundedIcon from "@mui/icons-material/CloudRounded";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import { useSnackbar } from "notistack";
 
 import { fileUrl, fetchFileBlob } from "../api/client.js";
@@ -48,6 +49,7 @@ const paperSx = {
 // Older clips without dimensions get a placeholder of a fixed height instead.
 function Media({ file, spaced, onCopyImage, fixedHeight }) {
   const [loaded, setLoaded] = useState(false);
+  const [enlarged, setEnlarged] = useState(false);
   const isVideo = file.kind === "video";
   const maxH = isVideo ? MAX_VIDEO_HEIGHT : MAX_IMAGE_HEIGHT;
   const { width: w, height: h } = file;
@@ -108,7 +110,7 @@ function Media({ file, spaced, onCopyImage, fixedHeight }) {
           sx={{ ...mediaSx, bgcolor: "#000" }}
         />
       ) : (
-        <Tooltip title="Cliquer pour copier l'image" placement="top" followCursor>
+        <Tooltip title="Cliquer pour agrandir" placement="top" followCursor>
           <Box
             component="img"
             ref={imgRef}
@@ -117,14 +119,65 @@ function Media({ file, spaced, onCopyImage, fixedHeight }) {
             loading="lazy"
             onLoad={onReady}
             onError={onReady}
-            onClick={onCopyImage}
+            onClick={() => setEnlarged(true)}
             sx={{
               ...mediaSx,
-              cursor: "copy",
+              cursor: "zoom-in",
               bgcolor: (t) => alpha(t.palette.text.primary, 0.04),
             }}
           />
         </Tooltip>
+      )}
+      {!isVideo && (
+        <Dialog
+          open={enlarged}
+          onClose={() => setEnlarged(false)}
+          maxWidth={false}
+          PaperProps={{ sx: { bgcolor: "transparent", boxShadow: "none", backgroundImage: "none", m: 2 } }}
+        >
+          <Box sx={{ position: "relative" }}>
+            <Box
+              component="img"
+              src={fileUrl(file.url)}
+              alt={file.name}
+              sx={{
+                display: "block",
+                maxWidth: "92vw",
+                maxHeight: "88vh",
+                objectFit: "contain",
+                borderRadius: 2.5,
+                bgcolor: (t) => t.palette.background.paper,
+              }}
+            />
+            <Stack direction="row" spacing={1} sx={{ position: "absolute", top: 8, right: 8 }}>
+              <Tooltip title="Télécharger">
+                <IconButton
+                  component="a"
+                  href={fileUrl(file.downloadUrl)}
+                  sx={{ color: "text.primary", bgcolor: (t) => alpha(t.palette.background.paper, 0.9) }}
+                >
+                  <DownloadRoundedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Copier l'image">
+                <IconButton
+                  onClick={onCopyImage}
+                  sx={{ color: "text.primary", bgcolor: (t) => alpha(t.palette.background.paper, 0.9) }}
+                >
+                  <ContentCopyRoundedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Fermer">
+                <IconButton
+                  onClick={() => setEnlarged(false)}
+                  sx={{ color: "text.primary", bgcolor: (t) => alpha(t.palette.background.paper, 0.9) }}
+                >
+                  <CloseRoundedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+          </Box>
+        </Dialog>
       )}
     </Box>
   );
