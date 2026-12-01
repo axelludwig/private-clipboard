@@ -27,8 +27,10 @@ import Settings from "./components/Settings.jsx";
 
 const TAB_KEY = "pc_tab";
 
-// Thin strip along one edge of the content: click to switch to the other view.
-// Only rendered for the owner. The chevron shows on hover (always on touch).
+// Thin strip along one edge of the window: click to switch to the other view.
+// Only rendered for the owner. Fixed to the viewport, so the chevron is always
+// at the middle of the visible screen, whatever the scroll position.
+// The chevron shows on hover (always on touch).
 function SwitchZone({ side, onClick }) {
   const Icon = side === "right" ? ChevronRightRoundedIcon : ChevronLeftRoundedIcon;
   const label = side === "right" ? "Voir les clips privés" : "Voir les clips publics";
@@ -40,13 +42,15 @@ function SwitchZone({ side, onClick }) {
       aria-label={label}
       title={label}
       sx={{
-        position: "absolute",
+        position: "fixed",
         top: 0,
         bottom: 0,
-        [side]: { xs: -16, sm: -28 },
+        [side]: 0,
         width: { xs: 32, sm: 56 },
         zIndex: 1,
-        display: "block",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
         p: 0,
         border: 0,
         bgcolor: "transparent",
@@ -58,11 +62,7 @@ function SwitchZone({ side, onClick }) {
         "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", borderRadius: 2 },
       }}
     >
-      {/* sticky: stays at the middle of the window while the page scrolls */}
-      <Icon
-        className="zone-chevron"
-        sx={{ display: "block", mx: "auto", fontSize: 32, position: "sticky", top: "calc(50vh - 16px)" }}
-      />
+      <Icon className="zone-chevron" sx={{ fontSize: 32 }} />
     </Box>
   );
 }
