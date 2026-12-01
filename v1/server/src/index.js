@@ -361,6 +361,7 @@ function setFileHeaders(res, row, name, download) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "private, max-age=3600");
   res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Accept-Ranges", "bytes");
   if (inlineType !== "application/pdf") {
     // The PDF viewer needs to run; anything else must never execute.
     res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
