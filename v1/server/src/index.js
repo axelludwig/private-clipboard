@@ -362,6 +362,8 @@ function setFileHeaders(res, row, name, download) {
   res.setHeader("Cache-Control", "private, max-age=3600");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Accept-Ranges", "bytes");
+  // Signed link, no cookies: any origin may load it (sandboxed pages send origin null).
+  res.setHeader("Access-Control-Allow-Origin", "*");
   if (inlineType !== "application/pdf") {
     // The PDF viewer needs to run; anything else must never execute.
     // 'self' so a media document can load its own URL (direct links to videos/images).
