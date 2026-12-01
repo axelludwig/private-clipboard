@@ -213,6 +213,7 @@ export default function Clip({ clip, onDelete }) {
               <DownloadRoundedIcon fontSize="small" />
             </Action>
           )}
+          {onDelete && (
           <Action
             title={confirm ? "Cliquer encore pour supprimer" : "Supprimer"}
             onClick={() => (confirm ? onDelete(id) : setConfirm(true))}
@@ -224,6 +225,7 @@ export default function Clip({ clip, onDelete }) {
               <DeleteOutlineRoundedIcon fontSize="small" />
             )}
           </Action>
+          )}
         </Stack>
       </Stack>
 

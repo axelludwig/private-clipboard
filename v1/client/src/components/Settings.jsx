@@ -100,11 +100,12 @@ export default function Settings({ open, onClose, limits, onLimits }) {
                     <>
                       Aujourd'hui : {g.totalClipsToday} clip{g.totalClipsToday > 1 ? "s" : ""} sans token,
                       depuis {g.guestIpsToday} adresse{g.guestIpsToday > 1 ? "s" : ""} ({formatSize(g.totalBytesToday)}).
-                      Chacune a droit à {g.clipsPerDay} clips par jour.
+                      Chacune a droit à {g.filesPerDay} fichiers et {g.clipsPerDay} textes par jour.
                     </>
                   ) : (
                     <>
-                      Aujourd'hui, depuis ton adresse : <b>{Math.min(g.clipsToday, g.clipsPerDay)} / {g.clipsPerDay}</b> clips.
+                      Aujourd'hui, depuis ton adresse : <b>{Math.min(g.filesToday, g.filesPerDay)} / {g.filesPerDay}</b> fichiers
+                      et <b>{Math.min(g.clipsToday, g.clipsPerDay)} / {g.clipsPerDay}</b> textes.
                     </>
                   )}{" "}
                   Remise à zéro à minuit.

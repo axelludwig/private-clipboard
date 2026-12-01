@@ -5,7 +5,7 @@ import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 
 import Clip from "./Clip.jsx";
 
-export default function Clips({ clips, searching, onDelete }) {
+export default function Clips({ clips, searching, onDelete, canDelete }) {
   if (clips === null) {
     return (
       <Stack spacing={1.5}>
@@ -47,7 +47,7 @@ export default function Clips({ clips, searching, onDelete }) {
   return (
     <Stack spacing={1.5}>
       {clips.map((clip) => (
-        <Clip key={clip.id} clip={clip} onDelete={onDelete} />
+        <Clip key={clip.id} clip={clip} onDelete={canDelete(clip) ? onDelete : null} />
       ))}
     </Stack>
   );

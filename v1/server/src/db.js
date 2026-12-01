@@ -32,5 +32,7 @@ if (!columns.includes("remote_path")) db.exec("ALTER TABLE clips ADD COLUMN remo
 // UI can reserve the exact space (no layout shift) while the media loads.
 if (!columns.includes("width")) db.exec("ALTER TABLE clips ADD COLUMN width INTEGER");
 if (!columns.includes("height")) db.exec("ALTER TABLE clips ADD COLUMN height INTEGER");
+// SHA-256 of the delete key handed to the guest who created the clip (NULL: owner only).
+if (!columns.includes("delete_hash")) db.exec("ALTER TABLE clips ADD COLUMN delete_hash TEXT");
 
 module.exports = { db, DATA_DIR, FILES_DIR };

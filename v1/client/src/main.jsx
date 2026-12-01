@@ -5,7 +5,6 @@ import { SnackbarProvider } from "notistack";
 
 import App from "./App.jsx";
 import makeTheme from "./theme.js";
-import { AuthProvider } from "./context/AuthContext.jsx";
 import { ColorModeContext } from "./context/ColorMode.jsx";
 import "./styles.css";
 
@@ -48,9 +47,7 @@ function Root() {
           anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
           autoHideDuration={2200}
         >
-          <AuthProvider>
-            <App />
-          </AuthProvider>
+          <App />
         </SnackbarProvider>
       </ThemeProvider>
     </ColorModeContext.Provider>

@@ -16,15 +16,14 @@ const num = (name, def) => {
 const LIMITS = {
   // per IP
   clipsPerMin: num("GUEST_CLIPS_PER_MIN", 3),
-  clipsPerDay: num("GUEST_CLIPS_PER_DAY", 3),
+  clipsPerDay: num("GUEST_CLIPS_PER_DAY", 3), // text clips
+  filesPerDay: num("GUEST_FILES_PER_DAY", 3), // clips with a file
   parallelUploads: num("GUEST_PARALLEL_UPLOADS", 2),
   requestsPerMin: num("GUEST_REQUESTS_PER_MIN", 300),
   deletesPerMin: num("GUEST_DELETES_PER_MIN", 30),
-  loginFailsPerHour: num("LOGIN_FAILS_PER_HOUR", 10),
   // all guests together
   totalClipsPerDay: num("GUEST_TOTAL_CLIPS_PER_DAY", 100),
   totalBytesPerDay: num("GUEST_TOTAL_MB_PER_DAY", 2048) * 1024 * 1024,
-  totalLoginFailsPerHour: num("LOGIN_TOTAL_FAILS_PER_HOUR", 100),
 };
 
 const OWNER_TOKEN = process.env.FREE_MODE_TOKEN || "";
@@ -69,13 +68,19 @@ db.exec(`
 if (!db.prepare("PRAGMA table_info(guest_usage)").all().some((c) => c.name === "ip")) {
   db.exec("ALTER TABLE guest_usage ADD COLUMN ip TEXT");
 }
+if (!db.prepare("PRAGMA table_info(guest_usage)").all().some((c) => c.name === "file")) {
+  db.exec("ALTER TABLE guest_usage ADD COLUMN file INTEGER NOT NULL DEFAULT 0");
+}
 const DAY = 24 * 3600 * 1000;
 const q = {
   all: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM guest_usage WHERE time > ?"),
-  byIp: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM guest_usage WHERE time > ? AND ip = ?"),
+  byIp: db.prepare(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes, COALESCE(SUM(file), 0) AS files
+     FROM guest_usage WHERE time > ? AND ip = ?`
+  ),
   ips: db.prepare("SELECT COUNT(DISTINCT ip) AS n FROM guest_usage WHERE time > ?"),
-  add: db.prepare("INSERT INTO guest_usage (time, bytes, ip) VALUES (?, ?, ?)"),
-  setBytes: db.prepare("UPDATE guest_usage SET bytes = ? WHERE id = ?"),
+  add: db.prepare("INSERT INTO guest_usage (time, bytes, ip, file) VALUES (?, ?, ?, ?)"),
+  setDone: db.prepare("UPDATE guest_usage SET bytes = ?, file = ? WHERE id = ?"),
   remove: db.prepare("DELETE FROM guest_usage WHERE id = ?"),
   resetDay: db.prepare("DELETE FROM guest_usage WHERE time >= ?"),
   prune: db.prepare("DELETE FROM guest_usage WHERE time < ?"),
@@ -92,11 +97,17 @@ function usage(ip) {
   const mine = q.byIp.get(day, ip);
   const minute = q.byIp.get(Date.now() - 60 * 1000, ip);
   const total = q.all.get(day);
-  return { clipsToday: mine.n, bytesToday: mine.bytes, clipsLastMinute: minute.n, total };
+  return {
+    clipsToday: mine.n - mine.files,
+    filesToday: mine.files,
+    bytesToday: mine.bytes,
+    clipsLastMinute: minute.n,
+    total,
+  };
 }
 
 // ---------------------------------------------------------------------------
-// In-memory sliding windows, per IP (requests, deletes, failed logins).
+// In-memory sliding windows, per IP (requests, deletes).
 // ---------------------------------------------------------------------------
 function windowCounter(windowMs) {
   const byKey = new Map();
@@ -125,14 +136,12 @@ function windowCounter(windowMs) {
 }
 const requests = windowCounter(60 * 1000);
 const deletes = windowCounter(60 * 1000);
-const loginFails = windowCounter(3600 * 1000);
 const uploadsInFlight = new Map();
 
 setInterval(() => {
   q.prune.run(Date.now() - 2 * DAY);
   requests.sweep();
   deletes.sweep();
-  loginFails.sweep();
 }, 10 * 60 * 1000).unref();
 
 function tooMany(res, error, retryAfter) {
@@ -172,11 +181,20 @@ function guestClipQuota(req, res, next) {
     warn("clips per minute", ip);
     return tooMany(res, `Limite atteinte : ${LIMITS.clipsPerMin} clips par minute sans token`, 60);
   }
-  if (u.clipsToday >= LIMITS.clipsPerDay) {
+  const isUpload = /multipart\//i.test(req.headers["content-type"] || "");
+  if (isUpload && u.filesToday >= LIMITS.filesPerDay) {
+    warn("files per day", ip);
+    return tooMany(
+      res,
+      `Limite atteinte : ${LIMITS.filesPerDay} fichiers par jour sans token, remise à zéro à minuit`,
+      untilMidnight()
+    );
+  }
+  if (!isUpload && u.clipsToday >= LIMITS.clipsPerDay) {
     warn("clips per day", ip);
     return tooMany(
       res,
-      `Limite atteinte : ${LIMITS.clipsPerDay} clips par jour sans token, remise à zéro à minuit`,
+      `Limite atteinte : ${LIMITS.clipsPerDay} textes par jour sans token, remise à zéro à minuit`,
       untilMidnight()
     );
   }
@@ -195,7 +213,6 @@ function guestClipQuota(req, res, next) {
       untilMidnight()
     );
   }
-  const isUpload = /multipart\//i.test(req.headers["content-type"] || "");
   const inFlight = uploadsInFlight.get(ip) || 0;
   if (isUpload && inFlight >= LIMITS.parallelUploads) {
     warn("parallel uploads", ip);
@@ -205,7 +222,8 @@ function guestClipQuota(req, res, next) {
   // Reserve the announced size now (parallel uploads see it). Only a clip
   // actually created counts: a refused or aborted send does not use up one
   // of the few daily clips (requestsPerMin still caps retries).
-  const id = q.add.run(Date.now(), announced, ip).lastInsertRowid;
+  // A multipart request is counted as a file until we know (the file arrives last).
+  const id = q.add.run(Date.now(), announced, ip, isUpload ? 1 : 0).lastInsertRowid;
   if (isUpload) uploadsInFlight.set(ip, inFlight + 1);
   let done = false;
   const finish = () => {
@@ -216,7 +234,7 @@ function guestClipQuota(req, res, next) {
       if (n > 0) uploadsInFlight.set(ip, n);
       else uploadsInFlight.delete(ip);
     }
-    if (req.guestCreated) q.setBytes.run(req.guestBytes || 0, id);
+    if (req.guestCreated) q.setDone.run(req.guestBytes || 0, req.guestHasFile ? 1 : 0, id);
     else q.remove.run(id);
   };
   res.on("finish", finish);
@@ -235,29 +253,6 @@ function guestDelete(req, res, next) {
   return next();
 }
 
-/** Brute-force guard on the shared password (the owner token bypasses it). */
-const ALL = "*";
-const login = {
-  blocked(req) {
-    if (isOwner(req)) return false;
-    return (
-      loginFails.count(clientKey(req)) >= LIMITS.loginFailsPerHour ||
-      loginFails.count(ALL) >= LIMITS.totalLoginFailsPerHour
-    );
-  },
-  failed(req) {
-    const ip = clientKey(req);
-    loginFails.hit(ip);
-    loginFails.hit(ALL);
-    if (loginFails.count(ip) >= LIMITS.loginFailsPerHour) warn("failed logins per hour", ip);
-    if (loginFails.count(ALL) >= LIMITS.totalLoginFailsPerHour) warn("total failed logins per hour", ip);
-  },
-  retryAfter(req) {
-    const ip = clientKey(req);
-    return loginFails.count(ip) >= LIMITS.loginFailsPerHour ? loginFails.retryAfter(ip) : loginFails.retryAfter(ALL);
-  },
-};
-
 /** Owner action: forget today's guest usage (every IP). */
 function resetToday() {
   const n = q.resetDay.run(startOfDay()).changes;
@@ -270,6 +265,8 @@ function guestStatus(req) {
     ip: clientKey(req),
     clipsToday: u.clipsToday,
     clipsPerDay: LIMITS.clipsPerDay,
+    filesToday: u.filesToday,
+    filesPerDay: LIMITS.filesPerDay,
     clipsPerMin: LIMITS.clipsPerMin,
     totalClipsToday: u.total.n,
     totalClipsPerDay: LIMITS.totalClipsPerDay,
@@ -289,5 +286,4 @@ module.exports = {
   guestDelete,
   guestStatus,
   resetToday,
-  login,
 };

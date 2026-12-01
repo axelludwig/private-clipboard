@@ -10,7 +10,6 @@ import {
   Box,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
-import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import PublicRoundedIcon from "@mui/icons-material/PublicRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
@@ -18,10 +17,8 @@ import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import AllInclusiveRoundedIcon from "@mui/icons-material/AllInclusiveRounded";
 
-import { useAuth } from "./context/AuthContext.jsx";
 import { useColorMode } from "./context/ColorMode.jsx";
 import { getLimits } from "./api/client.js";
-import Login from "./components/Login.jsx";
 import Frame from "./components/Frame.jsx";
 import Logo from "./components/Logo.jsx";
 import Settings from "./components/Settings.jsx";
@@ -29,7 +26,6 @@ import Settings from "./components/Settings.jsx";
 const TAB_KEY = "pc_tab";
 
 export default function App() {
-  const { isAuthenticated, logout } = useAuth();
   const { mode, toggle } = useColorMode();
   const [tab, setTab] = useState(() => {
     try {
@@ -43,11 +39,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
     getLimits()
       .then(setLimits)
-      .catch((err) => err?.response?.status === 401 && logout());
-  }, [isAuthenticated, logout]);
+      .catch(() => setLimits(null));
+  }, []);
 
   // The private tab only exists with the owner token (set in the settings).
   const owner = !!limits?.owner;
@@ -62,8 +57,6 @@ export default function App() {
       /* ignore */
     }
   };
-
-  if (!isAuthenticated) return <Login />;
 
   return (
     <Box sx={{ minHeight: "100vh" }}>
@@ -111,11 +104,6 @@ export default function App() {
           <Tooltip title={mode === "dark" ? "Thème clair" : "Thème sombre"}>
             <IconButton onClick={toggle} size="small" sx={{ color: "text.secondary" }}>
               {mode === "dark" ? <LightModeRoundedIcon /> : <DarkModeRoundedIcon />}
-            </IconButton>
-          </Tooltip>
-          <Tooltip title="Se déconnecter">
-            <IconButton onClick={logout} size="small" sx={{ color: "text.secondary" }}>
-              <LogoutRoundedIcon />
             </IconButton>
           </Tooltip>
         </Toolbar>

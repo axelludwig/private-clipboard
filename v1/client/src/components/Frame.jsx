@@ -4,13 +4,11 @@ import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import { io } from "socket.io-client";
 import { useSnackbar } from "notistack";
 
-import { getClips, getToken, getFreeToken, deleteClip, API_BASE } from "../api/client.js";
-import { useAuth } from "../context/AuthContext.jsx";
+import { getClips, getFreeToken, deleteClip, hasDeleteKey, pruneDeleteKeys, API_BASE } from "../api/client.js";
 import Composer from "./Composer.jsx";
 import Clips from "./Clips.jsx";
 
 export default function Frame({ access, limits }) {
-  const { logout } = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [clips, setClips] = useState(null); // null = loading
   const [query, setQuery] = useState("");
@@ -18,18 +16,20 @@ export default function Frame({ access, limits }) {
 
   const refresh = useCallback(async () => {
     try {
-      setClips(await getClips(access));
-    } catch (err) {
-      if (err?.response?.status === 401) logout();
-      else setClips((c) => c ?? []);
+      const list = await getClips(access);
+      setClips(list);
+      // The public list is complete for everyone: forget keys of deleted clips.
+      if (access === "public") pruneDeleteKeys(list.map((c) => c.id));
+    } catch {
+      setClips((c) => c ?? []);
     }
-  }, [access, logout]);
+  }, [access]);
 
   useEffect(() => {
     refresh();
 
     const socket = io(API_BASE || undefined, {
-      auth: { token: getToken(), freeToken: getFreeToken() },
+      auth: { freeToken: getFreeToken() },
       transports: ["websocket"],
     });
     socket.on("update", refresh);
@@ -55,6 +55,9 @@ export default function Frame({ access, limits }) {
       enqueueSnackbar(err?.response?.data?.error || "Suppression impossible", { variant: "error" });
     }
   };
+
+  // Guests can only delete the clips this browser created; the owner, any clip.
+  const canDelete = useCallback((clip) => !!limits?.owner || hasDeleteKey(clip.id), [limits]);
 
   const filtered = useMemo(() => {
     if (!clips) return null;
@@ -93,7 +96,7 @@ export default function Frame({ access, limits }) {
         </Stack>
       )}
 
-      <Clips clips={filtered} searching={!!query.trim()} onDelete={handleDelete} />
+      <Clips clips={filtered} searching={!!query.trim()} onDelete={handleDelete} canDelete={canDelete} />
     </Stack>
   );
 }

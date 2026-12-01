@@ -35,7 +35,7 @@ serveur suit.
 ## Installation sur un nouveau serveur
 
 1. Cloner le dépôt, créer `v1/server/.env` depuis `.env.example`
-   (`APP_PASSWORD`, `JWT_SECRET`, `HOST=127.0.0.1`, `PORT`…).
+   (`JWT_SECRET`, `FREE_MODE_TOKEN`, `HOST=127.0.0.1`, `PORT`…).
 2. `cd v1/server && npm ci --omit=dev`, `cd ../client && npm ci && npm run build`.
 3. `pm2 start src/index.js --name private-clipboard` (cwd `v1/server`), `pm2 save`.
 4. nginx : `v1/client/dist` en statique, `/api/` et `/socket.io/` (WebSocket)

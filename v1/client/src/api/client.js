@@ -3,8 +3,8 @@ import axios from "axios";
 // Relative base: the Vite dev proxy (and the production reverse proxy)
 // forward "/api" and "/socket.io" to the Node server.
 export const API_BASE = import.meta.env.VITE_API_BASE || "";
-const TOKEN_KEY = "pc_token";
 const FREE_KEY = "pc_free_token";
+const DELETE_KEYS = "pc_delete_keys"; // { clipId: key } for the clips created in this browser
 
 /** Free-mode token (no size limit), set in the settings dialog. */
 export function getFreeToken() {
@@ -24,28 +24,54 @@ export function setFreeToken(value) {
   }
 }
 
-export function getToken() {
+function readDeleteKeys() {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    const v = JSON.parse(localStorage.getItem(DELETE_KEYS) || "{}");
+    return v && typeof v === "object" ? v : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-export function setToken(token) {
+function writeDeleteKeys(keys) {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    localStorage.setItem(DELETE_KEYS, JSON.stringify(keys));
   } catch {
     /* private mode, etc. */
   }
 }
 
+/** True when this browser created the clip (it holds its delete key). */
+export function hasDeleteKey(id) {
+  return !!readDeleteKeys()[id];
+}
+
+/** Forget the keys of clips that no longer exist. */
+export function pruneDeleteKeys(existingIds) {
+  const keys = readDeleteKeys();
+  const keep = new Set(existingIds.map(String));
+  let changed = false;
+  for (const id of Object.keys(keys)) {
+    if (!keep.has(id)) {
+      delete keys[id];
+      changed = true;
+    }
+  }
+  if (changed) writeDeleteKeys(keys);
+}
+
+function rememberDeleteKey(clip) {
+  if (!clip || !clip.deleteKey) return clip;
+  const keys = readDeleteKeys();
+  keys[clip.id] = clip.deleteKey;
+  writeDeleteKeys(keys);
+  const { deleteKey, ...rest } = clip;
+  return rest;
+}
+
 const http = axios.create({ baseURL: `${API_BASE}/api` });
 
 http.interceptors.request.use((config) => {
-  const token = getToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
   const free = getFreeToken();
   if (free) config.headers["X-Free-Token"] = free;
   return config;
@@ -61,11 +87,6 @@ export async function resetGuestQuota() {
   return data;
 }
 
-export async function login(password) {
-  const { data } = await http.post("/login", { password });
-  return data.token;
-}
-
 export async function getClips(access) {
   const { data } = await http.get("/clips", { params: { access } });
   return data;
@@ -75,7 +96,7 @@ export async function getClips(access) {
 export async function createClip({ content, isPrivate, file, width, height }, onProgress) {
   if (!file) {
     const { data } = await http.post("/clips", { content, private: isPrivate });
-    return data;
+    return rememberDeleteKey(data);
   }
   const form = new FormData();
   form.append("content", content || "");
@@ -91,11 +112,17 @@ export async function createClip({ content, isPrivate, file, width, height }, on
       if (onProgress && e.total) onProgress(Math.round((e.loaded * 100) / e.total));
     },
   });
-  return data;
+  return rememberDeleteKey(data);
 }
 
 export async function deleteClip(id) {
-  await http.delete(`/clips/${id}`);
+  const key = readDeleteKeys()[id];
+  await http.delete(`/clips/${id}`, { headers: key ? { "X-Delete-Key": key } : {} });
+  const keys = readDeleteKeys();
+  if (keys[id]) {
+    delete keys[id];
+    writeDeleteKeys(keys);
+  }
 }
 
 /** Signed file links come from the API as "/api/files/…". */

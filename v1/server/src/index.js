@@ -13,14 +13,7 @@ const { Server } = require("socket.io");
 
 const { db, FILES_DIR } = require("./db");
 const { createNextcloud } = require("./nextcloud");
-const {
-  createToken,
-  passwordIsValid,
-  verifyToken,
-  requireAuth,
-  signFile,
-  verifyFileSig,
-} = require("./auth");
+const { signFile, verifyFileSig, newDeleteKey, deleteKeyMatches } = require("./auth");
 const guard = require("./guard");
 
 const PORT = Number(process.env.PORT) || 8000;
@@ -123,15 +116,15 @@ const mediaDim = (v) => {
 // ---------------------------------------------------------------------------
 // Prepared statements
 // ---------------------------------------------------------------------------
-const COLS = "id, content, imagesrc, filename, size, time, private, storage, remote_path, width, height";
+const COLS = "id, content, imagesrc, filename, size, time, private, storage, remote_path, width, height, delete_hash";
 const q = {
   listAll: db.prepare(`SELECT ${COLS} FROM clips ORDER BY time DESC`),
   listByPrivate: db.prepare(`SELECT ${COLS} FROM clips WHERE private = ? ORDER BY time DESC`),
   getById: db.prepare(`SELECT ${COLS} FROM clips WHERE id = ?`),
   getByStored: db.prepare(`SELECT ${COLS} FROM clips WHERE imagesrc = ?`),
   insert: db.prepare(
-    `INSERT INTO clips (content, imagesrc, filename, size, time, private, storage, remote_path, width, height)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO clips (content, imagesrc, filename, size, time, private, storage, remote_path, width, height, delete_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ),
   remove: db.prepare("DELETE FROM clips WHERE id = ?"),
 };
@@ -246,21 +239,8 @@ function uploadOptionalFile(req, res, next) {
 // ---------------------------------------------------------------------------
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 
-app.post("/api/login", (req, res) => {
-  if (guard.login.blocked(req)) {
-    res.setHeader("Retry-After", String(guard.login.retryAfter(req)));
-    return res.status(429).json({ error: "Trop d'essais ratés, connexion bloquée pour un moment" });
-  }
-  const { password } = req.body || {};
-  if (!passwordIsValid(password)) {
-    guard.login.failed(req);
-    return res.status(401).json({ error: "Wrong password" });
-  }
-  res.json({ token: createToken() });
-});
-
 // Upload limits for this client (free-mode token in the X-Free-Token header).
-app.get("/api/limits", requireAuth, guard.guestRequests, (req, res) => {
+app.get("/api/limits", guard.guestRequests, (req, res) => {
   const free = isFreeMode(req);
   res.json({
     maxBytes: free ? null : MAX_FILE_MB * 1024 * 1024,
@@ -275,7 +255,7 @@ app.get("/api/limits", requireAuth, guard.guestRequests, (req, res) => {
 });
 
 // Owner only: reset the guests' daily quota.
-app.post("/api/guest-quota/reset", requireAuth, (req, res) => {
+app.post("/api/guest-quota/reset", (req, res) => {
   if (!guard.isOwner(req)) return res.status(403).json({ error: "Token requis" });
   guard.resetToday();
   res.json(guard.guestStatus(req));
@@ -283,7 +263,7 @@ app.post("/api/guest-quota/reset", requireAuth, (req, res) => {
 
 // List clips, optionally filtered by access=public|private.
 // Private clips are only listed for the owner token.
-app.get("/api/clips", requireAuth, guard.guestRequests, (req, res) => {
+app.get("/api/clips", guard.guestRequests, (req, res) => {
   const { access } = req.query;
   const owner = guard.isOwner(req);
   if (access === "private" && !owner) return res.status(403).json({ error: "Clips privés : token requis" });
@@ -295,7 +275,7 @@ app.get("/api/clips", requireAuth, guard.guestRequests, (req, res) => {
 });
 
 // Create a clip: JSON {content, private} or multipart (content, private, then file).
-app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, uploadOptionalFile, async (req, res) => {
+app.post("/api/clips", guard.guestRequests, guard.guestClipQuota, uploadOptionalFile, async (req, res) => {
   const body = req.body || {};
   const content = typeof body.content === "string" ? body.content : "";
   const isPrivate = isPrivateValue(body.private) ? 1 : 0;
@@ -308,6 +288,7 @@ app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, u
     return res.status(403).json({ error: "Clips privés : token requis" });
   }
   req.guestBytes = file ? file.size || 0 : Buffer.byteLength(content);
+  req.guestHasFile = !!file;
 
   if (!content.trim() && !file) {
     return res.status(400).json({ error: "Un clip doit contenir un texte ou un fichier" });
@@ -324,6 +305,8 @@ app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, u
     }
   }
 
+  // Guests get a key to delete their own clip later (the owner can delete anything).
+  const del = guard.isOwner(req) ? null : newDeleteKey();
   const info = q.insert.run(
     content,
     file ? file.filename : null,
@@ -334,9 +317,11 @@ app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, u
     file ? (file.remotePath ? "nextcloud" : "local") : null,
     file && file.remotePath ? file.remotePath : null,
     file ? mediaDim(body.width) : null,
-    file ? mediaDim(body.height) : null
+    file ? mediaDim(body.height) : null,
+    del ? del.hash : null
   );
   const clip = rowToClip(q.getById.get(info.lastInsertRowid));
+  if (del) clip.deleteKey = del.key;
   req.guestCreated = true;
 
   notify(isPrivate);
@@ -344,12 +329,15 @@ app.post("/api/clips", requireAuth, guard.guestRequests, guard.guestClipQuota, u
 });
 
 // Delete a clip (and its file, if any: Nextcloud keeps it in its trash bin).
-app.delete("/api/clips/:id", requireAuth, guard.guestRequests, guard.guestDelete, async (req, res) => {
+app.delete("/api/clips/:id", guard.guestRequests, guard.guestDelete, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: "Bad id" });
 
   const row = q.getById.get(id);
   if (!row || (row.private && !guard.isOwner(req))) return res.status(404).json({ error: "Not found" });
+  if (!guard.isOwner(req) && !deleteKeyMatches(req.headers["x-delete-key"], row.delete_hash)) {
+    return res.status(403).json({ error: "Seul l'auteur du clip (ou le token) peut le supprimer" });
+  }
 
   if (row.storage === "nextcloud" && row.remote_path && nc) {
     try {
@@ -437,12 +425,11 @@ app.get("/api/files/:name", async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Socket.IO — authenticated live-update channel
+// Socket.IO — live-update channel
 // ---------------------------------------------------------------------------
 // Changes to private clips are only announced to owner sockets.
 io.use((socket, next) => {
   const auth = socket.handshake.auth || {};
-  if (!auth.token || !verifyToken(auth.token)) return next(new Error("Unauthorized"));
   if (guard.tokenIsOwner(auth.freeToken)) socket.join("owner");
   return next();
 });
@@ -457,7 +444,4 @@ server.listen(PORT, HOST, () => {
     `private-clipboard API listening on http://${HOST}:${PORT} (files: ${nc ? "nextcloud" : "local"}, ` +
       `limit ${MAX_FILE_MB} MB, free mode ${FREE_MODE_TOKEN ? "on" : "off"})`
   );
-  if (!process.env.APP_PASSWORD) {
-    console.warn("WARNING: APP_PASSWORD is not set — login is effectively disabled.");
-  }
 });
