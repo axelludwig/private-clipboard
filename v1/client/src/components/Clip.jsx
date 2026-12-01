@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button, Skeleton } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
@@ -30,7 +30,7 @@ function Action({ title, children, ...props }) {
 }
 
 const MAX_IMAGE_HEIGHT = 380;
-const SLIDE_HEIGHT = 280; // height of each image in a carousel strip (all visible at once)
+const SLIDE_HEIGHT = 300; // every image of a batch has this height (width follows its ratio)
 const MAX_VIDEO_HEIGHT = 440;
 
 const paperSx = {
@@ -60,7 +60,7 @@ function Media({ file, spaced, onCopyImage, fixedHeight }) {
 
   const wrapSx = hasDims
     ? fixedHeight
-      ? // carousel strip: same height for every slide, width follows the ratio
+      ? // carousel: same height for every slide, width follows the ratio
         { height: fixedHeight, width: Math.round((fixedHeight * w) / h), flex: "0 0 auto" }
       : {
           width: `${fitWidth}px`,
@@ -282,24 +282,23 @@ function ClipText({ content }) {
   );
 }
 
-function CarouselButton({ side, onClick }) {
+// Arrow outside the images: it never covers a picture.
+function CarouselArrow({ side, disabled, onClick }) {
   const Icon = side === "left" ? ChevronLeftRoundedIcon : ChevronRightRoundedIcon;
   return (
     <IconButton
       onClick={onClick}
+      disabled={disabled}
       aria-label={side === "left" ? "Image précédente" : "Image suivante"}
+      size="small"
       sx={{
-        position: "absolute",
-        top: "50%",
-        transform: "translateY(-50%)",
-        [side]: 8,
-        zIndex: 2,
+        flexShrink: 0,
         color: "text.primary",
-        bgcolor: (t) => alpha(t.palette.background.paper, 0.82),
         border: 1,
         borderColor: "divider",
-        backdropFilter: "blur(4px)",
-        "&:hover": { bgcolor: (t) => alpha(t.palette.background.paper, 0.95) },
+        bgcolor: (t) => alpha(t.palette.background.paper, 0.9),
+        "&:hover": { bgcolor: (t) => alpha(t.palette.background.paper, 1) },
+        "&.Mui-disabled": { opacity: 0.35 },
       }}
     >
       <Icon fontSize="small" />
@@ -307,108 +306,89 @@ function CarouselButton({ side, onClick }) {
   );
 }
 
-function CarouselIndicator({ index, count }) {
-  return (
-    <Box
-      sx={{
-        position: "absolute",
-        bottom: 8,
-        left: "50%",
-        transform: "translateX(-50%)",
-        zIndex: 2,
-        display: "flex",
-        alignItems: "center",
-        gap: 1,
-        px: 1,
-        py: 0.5,
-        borderRadius: 999,
-        color: "text.primary",
-        bgcolor: (t) => alpha(t.palette.background.paper, 0.82),
-        backdropFilter: "blur(4px)",
-      }}
-    >
-      <Typography variant="caption" sx={{ fontWeight: 600, lineHeight: 1 }}>
-        {index + 1} / {count}
-      </Typography>
-      {count <= 10 && (
-        <Stack direction="row" spacing={0.5}>
-          {Array.from({ length: count }, (_, i) => (
-            <Box
-              key={i}
-              sx={{
-                width: i === index ? 14 : 6,
-                height: 6,
-                borderRadius: 999,
-                transition: "width .2s, background-color .2s",
-                bgcolor: i === index ? "primary.main" : (t) => alpha(t.palette.text.primary, 0.25),
-              }}
-            />
-          ))}
-        </Stack>
-      )}
-    </Box>
-  );
-}
-
-// A batch of image clips created together, shown as one carousel (the text sent
-// with the batch stays visible above it). The header/actions follow the slide.
+// A batch of image clips created together. Every image is shown at the same
+// height. If they fit in the width they sit centred with no controls; otherwise
+// the row scrolls with snapping, and arrows, dots and a counter appear.
+// The text sent with the batch stays visible above it; the header/actions
+// follow the image nearest to the centre of the row.
 export function ClipCarousel({ clips, onDelete, canDelete }) {
   const copyImage = useCopyImage();
-  const [index, setIndex] = useState(0);
-  const strip = useRef(null);
+  const track = useRef(null);
   const wheelLock = useRef(0);
+  const [index, setIndex] = useState(0);
+  const [overflow, setOverflow] = useState(false);
+  const [edges, setEdges] = useState({ start: true, end: true });
 
+  const count = clips.length;
   // Deleting a slide can shrink the batch; keep the index in range.
-  const safe = Math.min(index, clips.length - 1);
+  const safe = Math.min(index, count - 1);
   const current = clips[safe];
   const firstContent = clips[0]?.content || "";
-  const last = clips.length - 1;
+  const showControls = overflow && count > 1;
 
-  // Slides sit side by side in a horizontal strip: moving = scrolling the strip.
+  // Reads the row: whether it overflows, where it is, which image is centred.
+  const measure = useCallback(() => {
+    const el = track.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setOverflow(max > 1);
+    setEdges({ start: el.scrollLeft <= 1, end: el.scrollLeft >= max - 1 });
+    const mid = el.scrollLeft + el.clientWidth / 2;
+    let best = 0;
+    let bestDist = Infinity;
+    Array.from(el.children).forEach((c, i) => {
+      const dist = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    });
+    setIndex(best);
+  }, []);
+
+  // Re-measure whenever the row or one of its images changes size.
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return undefined;
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    Array.from(el.children).forEach((c) => ro.observe(c));
+    return () => ro.disconnect();
+  }, [clips, measure]);
+
   const goTo = (i) => {
-    const el = strip.current;
-    const target = Math.max(0, Math.min(last, i));
-    const slide = el?.children[target];
-    if (slide) el.scrollTo({ left: slide.offsetLeft, behavior: "smooth" });
-    setIndex(target);
+    const el = track.current;
+    if (!el) return;
+    const target = Math.max(0, Math.min(count - 1, i));
+    const slide = el.children[target];
+    if (!slide) return;
+    const left = slide.offsetLeft + slide.offsetWidth / 2 - el.clientWidth / 2;
+    el.scrollTo({ left, behavior: "smooth" });
   };
   const prev = () => goTo(safe - 1);
   const next = () => goTo(safe + 1);
 
-  // Keep the header/actions on the first slide visible in the strip.
-  const onScroll = () => {
-    const el = strip.current;
-    if (!el) return;
-    const edge = el.scrollLeft + 1;
-    const i = Array.from(el.children).findIndex((c) => c.offsetLeft + c.offsetWidth > edge);
-    if (i >= 0 && i !== index) setIndex(i);
-  };
-
-  // Shift + wheel flips through the slides. The listener is non-passive so we
-  // can preventDefault (and keep the page from scrolling) only while Shift is
-  // held over the carousel; without Shift the page scrolls normally. A short
-  // lock after each step avoids chaining the whole batch in one gesture.
+  // Shift + wheel steps through the images. Non-passive so the page does not
+  // scroll meanwhile; a short lock keeps one gesture to one step.
   useEffect(() => {
-    const el = strip.current;
+    const el = track.current;
     if (!el) return undefined;
-
     const onWheel = (e) => {
       if (!e.shiftKey) return;
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (!delta) return;
-      // Shift + wheel over the carousel must never scroll the page, even while
-      // the step is still locked from the previous gesture.
       e.preventDefault();
       const now = Date.now();
       if (now - wheelLock.current < 300) return;
       wheelLock.current = now;
-      if (delta > 0) next();
-      else prev();
+      if (delta > 0) goTo(safe + 1);
+      else goTo(safe - 1);
     };
-
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [safe, last]);
+  }, [safe, count]);
 
   const onKeyDown = (e) => {
     if (e.key === "ArrowLeft") {
@@ -420,6 +400,15 @@ export function ClipCarousel({ clips, onDelete, canDelete }) {
     }
   };
 
+  // Soft fade on the side that still has images hidden, instead of a hard cut.
+  const fadeLeft = overflow && !edges.start;
+  const fadeRight = overflow && !edges.end;
+  const mask = overflow
+    ? `linear-gradient(to right, ${fadeLeft ? "transparent 0px, #000 32px" : "#000 0px"}, ${
+        fadeRight ? "#000 calc(100% - 32px), transparent 100%" : "#000 100%"
+      })`
+    : undefined;
+
   const del = canDelete && !canDelete(current) ? null : onDelete;
 
   return (
@@ -427,43 +416,82 @@ export function ClipCarousel({ clips, onDelete, canDelete }) {
       <ClipHeader key={current.id} clip={current} onDelete={del} />
       {firstContent && <ClipText content={firstContent} />}
 
-      <Box sx={{ position: "relative", mt: firstContent ? 1.5 : 0 }}>
-        <Box
-          ref={strip}
-          tabIndex={0}
-          role="group"
-          aria-roledescription="carrousel"
-          aria-label={`${clips.length} images`}
-          onKeyDown={onKeyDown}
-          onScroll={onScroll}
-          sx={{
-            position: "relative",
-            display: "flex",
-            gap: 1,
-            overflowX: "auto",
-            overflowY: "hidden",
-            scrollSnapType: "x mandatory",
-            overscrollBehaviorX: "contain",
-            outline: "none",
-            borderRadius: 2.5,
-            "&:focus-visible": { boxShadow: (t) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.4)}` },
-          }}
-        >
-          {clips.map((c) => (
-            <Box key={c.id} sx={{ flex: "0 0 auto", scrollSnapAlign: "start" }}>
-              <Media
-                file={c.file}
-                spaced={false}
-                fixedHeight={SLIDE_HEIGHT}
-                onCopyImage={() => copyImage(c.file.url)}
-              />
-            </Box>
-          ))}
-        </Box>
+      <Box sx={{ mt: firstContent ? 1.5 : 0 }}>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+          {showControls && <CarouselArrow side="left" disabled={edges.start} onClick={prev} />}
 
-        {safe > 0 && <CarouselButton side="left" onClick={prev} />}
-        {safe < clips.length - 1 && <CarouselButton side="right" onClick={next} />}
-        {clips.length > 1 && <CarouselIndicator index={safe} count={clips.length} />}
+          <Box
+            ref={track}
+            tabIndex={0}
+            role="group"
+            aria-roledescription="carrousel"
+            aria-label={`${count} images`}
+            onKeyDown={onKeyDown}
+            onScroll={measure}
+            sx={{
+              position: "relative",
+              flex: "1 1 auto",
+              minWidth: 0,
+              display: "flex",
+              gap: 1,
+              py: 0.5,
+              justifyContent: overflow ? "flex-start" : "center",
+              overflowX: "auto",
+              overflowY: "hidden",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              scrollSnapType: overflow ? "x mandatory" : "none",
+              overscrollBehaviorX: "contain",
+              maskImage: mask,
+              WebkitMaskImage: mask,
+              outline: "none",
+              borderRadius: 2.5,
+              "&:focus-visible": { boxShadow: (t) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.4)}` },
+            }}
+          >
+            {clips.map((c) => (
+              <Box key={c.id} sx={{ flex: "0 0 auto", scrollSnapAlign: "center" }}>
+                <Media
+                  file={c.file}
+                  spaced={false}
+                  fixedHeight={SLIDE_HEIGHT}
+                  onCopyImage={() => copyImage(c.file.url)}
+                />
+              </Box>
+            ))}
+          </Box>
+
+          {showControls && <CarouselArrow side="right" disabled={edges.end} onClick={next} />}
+        </Stack>
+
+        {showControls && (
+          <Stack direction="row" alignItems="center" justifyContent="center" spacing={1.5} sx={{ mt: 0.75 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, lineHeight: 1 }}>
+              {safe + 1} / {count}
+            </Typography>
+            <Stack direction="row" spacing={0.5}>
+              {clips.map((c, i) => (
+                <Box
+                  component="button"
+                  key={c.id}
+                  type="button"
+                  aria-label={`Image ${i + 1}`}
+                  onClick={() => goTo(i)}
+                  sx={{
+                    p: 0,
+                    border: 0,
+                    cursor: "pointer",
+                    width: i === safe ? 14 : 6,
+                    height: 6,
+                    borderRadius: 999,
+                    transition: "width .2s, background-color .2s",
+                    bgcolor: i === safe ? "primary.main" : (t) => alpha(t.palette.text.primary, 0.25),
+                  }}
+                />
+              ))}
+            </Stack>
+          </Stack>
+        )}
       </Box>
     </Paper>
   );
