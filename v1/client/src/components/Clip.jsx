@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Paper, Stack, Box, Typography, IconButton, Tooltip, Button, Skeleton } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
@@ -52,10 +52,15 @@ function Media({ file, spaced, onCopyImage }) {
   const { width: w, height: h } = file;
   const hasDims = w > 0 && h > 0;
 
+  // Explicit width keeps the frame as wide as the slide (clamped by the
+  // container through maxWidth) while aspect-ratio derives the height, so the
+  // image is never cropped and never exceeds MAX_IMAGE_HEIGHT.
+  const fitWidth = hasDims ? Math.max(1, Math.round(Math.min(w, (maxH * w) / h))) : 0;
+
   const wrapSx = hasDims
     ? {
-        width: "100%",
-        maxWidth: `${Math.round(Math.min(w, (maxH * w) / h))}px`,
+        width: `${fitWidth}px`,
+        maxWidth: "100%",
         aspectRatio: `${w} / ${h}`,
       }
     : isVideo
@@ -347,14 +352,43 @@ export function ClipCarousel({ clips, onDelete, canDelete }) {
   const copyImage = useCopyImage();
   const [index, setIndex] = useState(0);
   const touch = useRef(null);
+  const carouselRef = useRef(null);
+  const wheelLock = useRef(0);
 
   // Deleting a slide can shrink the batch; keep the index in range.
   const safe = Math.min(index, clips.length - 1);
   const current = clips[safe];
   const firstContent = clips[0]?.content || "";
+  const last = clips.length - 1;
 
-  const prev = () => setIndex((i) => Math.max(0, Math.min(i, clips.length - 1) - 1));
-  const next = () => setIndex((i) => Math.min(clips.length - 1, Math.min(i, clips.length - 1) + 1));
+  const prev = useCallback(() => setIndex((i) => Math.max(0, Math.min(i, last) - 1)), [last]);
+  const next = useCallback(() => setIndex((i) => Math.min(last, Math.min(i, last) + 1)), [last]);
+
+  // Shift + wheel flips through the slides. The listener is non-passive so we
+  // can preventDefault (and keep the page from scrolling) only while Shift is
+  // held over the carousel; without Shift the page scrolls normally. A short
+  // lock after each step avoids chaining the whole batch in one gesture.
+  useEffect(() => {
+    const el = carouselRef.current;
+    if (!el) return undefined;
+
+    const onWheel = (e) => {
+      if (!e.shiftKey) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!delta) return;
+      // Shift + wheel over the carousel must never scroll the page, even while
+      // the step is still locked from the previous gesture.
+      e.preventDefault();
+      const now = Date.now();
+      if (now - wheelLock.current < 300) return;
+      wheelLock.current = now;
+      if (delta > 0) next();
+      else prev();
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [prev, next]);
 
   const onKeyDown = (e) => {
     if (e.key === "ArrowLeft") {
@@ -388,6 +422,7 @@ export function ClipCarousel({ clips, onDelete, canDelete }) {
       {firstContent && <ClipText content={firstContent} />}
 
       <Box
+        ref={carouselRef}
         tabIndex={0}
         role="group"
         aria-roledescription="carrousel"
@@ -399,8 +434,8 @@ export function ClipCarousel({ clips, onDelete, canDelete }) {
           position: "relative",
           mt: firstContent ? 1.5 : 0,
           mx: "auto",
+          width: "max-content",
           maxWidth: "100%",
-          overflow: "hidden",
           outline: "none",
           "&:focus-visible": { boxShadow: (t) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.4)}` },
         }}
