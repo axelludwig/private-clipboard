@@ -221,7 +221,8 @@ const uploadLimited = multer({
 const uploadFree = multer({ storage, limits: { files: 1, fields: 5 } });
 
 function uploadOptionalFile(req, res, next) {
-  const upload = isFreeMode(req) ? uploadFree : uploadLimited;
+  // owner, or a personal token while "Sans limite" is on: no size limit
+  const upload = isFreeMode(req) || (members.memberOf(req) && guard.memberUnlocked()) ? uploadFree : uploadLimited;
   upload.single("file")(req, res, (err) => {
     if (!err) return next();
     if (err instanceof Forbidden) return res.status(403).json({ error: "Clips privés : token requis" });
@@ -246,7 +247,7 @@ app.get("/api/limits", guard.guestRequests, (req, res) => {
   const free = isFreeMode(req);
   const member = free ? null : members.memberOf(req);
   res.json({
-    maxBytes: free ? null : MAX_FILE_MB * 1024 * 1024,
+    maxBytes: free || (member && guard.memberUnlocked()) ? null : MAX_FILE_MB * 1024 * 1024,
     freeMode: free,
     owner: free,
     member: !!member,

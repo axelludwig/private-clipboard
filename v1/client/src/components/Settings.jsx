@@ -127,7 +127,9 @@ export default function Settings({ open, onClose, limits, onLimits }) {
   const limitText = limits
     ? limits.freeMode
       ? "Aucune limite (token actif)"
-      : `${formatSize(limits.maxBytes)} par fichier`
+      : limits.maxBytes == null
+        ? "Aucune limite (sans limite activé)"
+        : `${formatSize(limits.maxBytes)} par fichier`
     : "…";
   const g = limits?.guest;
 

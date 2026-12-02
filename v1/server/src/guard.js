@@ -315,5 +315,6 @@ module.exports = {
   guestStatus,
   resetToday,
   setMemberUnlock,
+  memberUnlocked,
   memberUnlockedUntil: () => (memberUnlocked() ? memberUnlockedUntil : 0),
 };
