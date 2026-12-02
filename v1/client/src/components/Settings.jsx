@@ -43,6 +43,7 @@ export default function Settings({ open, onClose, limits, onLimits }) {
   const [newLabel, setNewLabel] = useState("");
   const [created, setCreated] = useState(null);
   const [tokenError, setTokenError] = useState("");
+  const [showRevoked, setShowRevoked] = useState(false);
 
   const loadTokens = async () => {
     try {
@@ -215,9 +216,9 @@ export default function Settings({ open, onClose, limits, onLimits }) {
                 Donne un jeton à une personne : elle n'a pas de quota d'envoi. Tu peux le révoquer à tout moment.
               </Typography>
 
-              {tokens?.length > 0 && (
+              {tokens?.some((t) => showRevoked || !t.revokedAt) && (
                 <Stack spacing={1} sx={{ mb: 1.5 }}>
-                  {tokens.map((t) => (
+                  {tokens.filter((t) => showRevoked || !t.revokedAt).map((t) => (
                     <Stack key={t.id} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                       <Box sx={{ minWidth: 0, opacity: t.revokedAt ? 0.5 : 1 }}>
                         <Typography variant="body2" fontWeight={600} noWrap>
@@ -236,6 +237,11 @@ export default function Settings({ open, onClose, limits, onLimits }) {
                     </Stack>
                   ))}
                 </Stack>
+              )}
+              {tokens?.some((t) => t.revokedAt) && (
+                <Button size="small" onClick={() => setShowRevoked((v) => !v)} sx={{ mb: 1.5 }}>
+                  {showRevoked ? "Masquer" : "Afficher"} les jetons révoqués ({tokens.filter((t) => t.revokedAt).length})
+                </Button>
               )}
               {tokens?.length === 0 && (
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
